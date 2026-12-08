@@ -20,8 +20,10 @@ use crate::state::AppState;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/worlds/{worldId}/session/enter", post(enter))
+        .route("/worlds/{worldId}/session/enter-compatible", post(enter_compatible))
         .route("/worlds/{worldId}/runtime", get(runtime_status))
         .route("/worlds/{worldId}/session/waiting/observe", post(observe))
+        .route("/worlds/{worldId}/session/waiting/observe-compatible", post(observe_compatible))
         .route("/worlds/{worldId}/session/waiting/cancel", post(cancel))
         .route("/worlds/{worldId}/heartbeat", post(heartbeat))
         .route("/worlds/{worldId}/host-gamerules", post(host_gamerules))
@@ -48,6 +50,22 @@ async fn enter(
 async fn runtime_status(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P) -> ApiResult<Response> {
     let w = param(&p, "worldId")?;
     Ok(ok_json(&session::runtime_status(&s.svc(), &ctx, &w, time::now()).await?))
+}
+
+async fn enter_compatible(
+    State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    JsonBody(req): JsonBody<CompatibleEnterSessionRequest>,
+) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&session::enter_compatible_session(&s.svc(), &ctx, &w, &req, time::now()).await?))
+}
+
+async fn observe_compatible(
+    State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    JsonBody(req): JsonBody<CompatibleObserveWaitingRequest>,
+) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&session::observe_compatible_waiting(&s.svc(), &ctx, &w, &req, time::now()).await?))
 }
 
 async fn observe(

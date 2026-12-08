@@ -2,6 +2,7 @@
 //! operates on) and the `Service` façade the HTTP layer calls.
 
 pub mod account;
+pub mod compatibility;
 pub mod members;
 pub mod runtime_access;
 pub mod session;

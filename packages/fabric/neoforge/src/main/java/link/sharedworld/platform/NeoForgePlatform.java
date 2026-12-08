@@ -53,4 +53,20 @@ public final class NeoForgePlatform implements SharedWorldPlatform {
     }
 
     private static final Set<String> IGNORED_MOD_IDS = Set.of("minecraft", "neoforge");
+
+    @Override
+    public String loaderId() { return "neoforge"; }
+
+    @Override
+    public String loaderVersion() { return modVersion("neoforge").orElseThrow(); }
+
+    @Override
+    public java.util.Map<String, String> compatibilityMods() {
+        if (ModList.get() == null) throw new IllegalStateException("NeoForge has not finished loading mods.");
+        var versions = new java.util.TreeMap<String, String>();
+        ModList.get().getMods().stream()
+                .filter(info -> !IGNORED_MOD_IDS.contains(info.getModId()))
+                .forEach(info -> versions.put(info.getModId(), info.getVersion().toString()));
+        return java.util.Collections.unmodifiableMap(versions);
+    }
 }

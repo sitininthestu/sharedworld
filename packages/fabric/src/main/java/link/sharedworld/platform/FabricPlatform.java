@@ -49,4 +49,21 @@ public final class FabricPlatform implements SharedWorldPlatform {
                 .map(metadata -> new HostModDto(metadata.getId(), metadata.getName()))
                 .toList();
     }
+
+    @Override
+    public String loaderId() { return "fabric"; }
+
+    @Override
+    public String loaderVersion() { return modVersion("fabricloader").orElseThrow(); }
+
+    @Override
+    public java.util.Map<String, String> compatibilityMods() {
+        var versions = new java.util.TreeMap<String, String>();
+        FabricLoader.getInstance().getAllMods().stream()
+                .map(ModContainer::getMetadata)
+                .filter(metadata -> !"builtin".equals(metadata.getType()))
+                .filter(metadata -> metadata.getEnvironment().matches(EnvType.SERVER))
+                .forEach(metadata -> versions.put(metadata.getId(), metadata.getVersion().getFriendlyString()));
+        return java.util.Collections.unmodifiableMap(versions);
+    }
 }

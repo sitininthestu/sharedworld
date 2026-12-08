@@ -21,6 +21,7 @@ use crate::state::AppState;
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/worlds", get(list_worlds).post(create_world))
+        .route("/worlds/compatible", post(create_compatible_world))
         .route("/worlds/{worldId}", get(get_world).patch(update_world).delete(delete_world))
         .route("/worlds/{worldId}/storage-usage", get(storage_usage))
         .route("/worlds/{worldId}/settings", put(update_settings))
@@ -74,6 +75,15 @@ async fn create_world(
         StatusCode::CREATED,
         &worlds::create_world(&state.svc(), &ctx, &req, time::now()).await?,
     ))
+}
+
+async fn create_compatible_world(
+    State(state): State<Arc<AppState>>,
+    Auth(ctx): Auth,
+    JsonBody(req): JsonBody<CompatibleCreateWorldRequest>,
+) -> ApiResult<Response> {
+    Ok(json_response(StatusCode::CREATED,
+        &worlds::create_compatible_world(&state.svc(), &ctx, &req, time::now()).await?))
 }
 
 async fn get_world(

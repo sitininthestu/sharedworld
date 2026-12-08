@@ -259,6 +259,20 @@ pub async fn finalize_snapshot(
     request: &FinalizeSnapshotRequest,
     now: Instant,
 ) -> HttpResult<SnapshotManifest> {
+    finalize_snapshot_checked(svc, ctx, world_id, request, None, now).await
+}
+
+pub async fn finalize_compatible_snapshot(
+    svc: &Svc, ctx: &RequestContext, world_id: &str,
+    request: &sw_contracts::CompatibleFinalizeSnapshotRequest, now: Instant,
+) -> HttpResult<SnapshotManifest> {
+    finalize_snapshot_checked(svc, ctx, world_id, &request.snapshot, Some(&request.compatibility), now).await
+}
+
+async fn finalize_snapshot_checked(
+    svc: &Svc, ctx: &RequestContext, world_id: &str, request: &FinalizeSnapshotRequest,
+    compatibility: Option<&sw_contracts::CompatibilityProfile>, now: Instant,
+) -> HttpResult<SnapshotManifest> {
     require_host_authority(
         svc,
         ctx,
@@ -269,6 +283,12 @@ pub async fn finalize_snapshot(
         now,
     )
     .await?;
+    super::compatibility::require_match(svc, world_id, compatibility).await?;
+    if let Some(profile) = compatibility {
+        if request.minecraft_version.as_deref() != Some(profile.minecraft_version.as_str()) {
+            return Err(HttpError::new(400, "invalid_snapshot_version", "Snapshot version must match the verified modpack profile."));
+        }
+    }
     // One header cache for validation, chain accounting and recipe stamping,
     // primed with every base snapshot the request references in a fixed
     // number of queries: the three passes used to each load the same bases

@@ -29,6 +29,18 @@ public interface SharedWorldPlatform {
      */
     List<HostModDto> gameplayMods();
 
+    default String loaderId() {
+        throw new IllegalStateException("The loader adapter does not support strict compatibility.");
+    }
+
+    default String loaderVersion() {
+        throw new IllegalStateException("The loader adapter does not report its version.");
+    }
+
+    default java.util.Map<String, String> compatibilityMods() {
+        throw new IllegalStateException("The loader adapter does not report exact mod versions.");
+    }
+
     static SharedWorldPlatform get() {
         return Holder.instance();
     }

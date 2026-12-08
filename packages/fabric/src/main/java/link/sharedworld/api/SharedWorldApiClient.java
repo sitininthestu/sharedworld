@@ -171,13 +171,14 @@ public final class SharedWorldApiClient {
         body.put("customIconPngBase64", blankToNull(customIconPngBase64));
         body.put("importSource", importSource);
         body.put("storageLinkSessionId", storageLinkSessionId);
+        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
         if (useLinkedStorageAccount) {
             body.put("useLinkedStorageAccount", true);
             if (linkedStorageProvider != null && !linkedStorageProvider.isBlank()) {
                 body.put("linkedStorageProvider", linkedStorageProvider);
             }
         }
-        return request("POST", "/worlds", body, CreateWorldResultDto.class, true);
+        return request("POST", "/worlds/compatible", body, CreateWorldResultDto.class, true);
     }
 
     public WorldDetailsDto updateWorld(
@@ -300,7 +301,8 @@ public final class SharedWorldApiClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("waiterSessionId", waiterSessionId);
         body.put("acknowledgeUncleanShutdown", acknowledgeUncleanShutdown);
-        return request("POST", "/worlds/" + worldId + "/session/enter", body, EnterSessionResponseDto.class, true);
+        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
+        return request("POST", "/worlds/" + worldId + "/session/enter-compatible", body, EnterSessionResponseDto.class, true);
     }
 
     public WorldRuntimeStatusDto runtimeStatus(String worldId) throws IOException, InterruptedException {
@@ -385,7 +387,8 @@ public final class SharedWorldApiClient {
     }
 
     public ObserveWaitingResponseDto observeWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
-        return request("POST", "/worlds/" + worldId + "/session/waiting/observe", Map.of("waiterSessionId", waiterSessionId), ObserveWaitingResponseDto.class, true);
+        return request("POST", "/worlds/" + worldId + "/session/waiting/observe-compatible",
+                Map.of("waiterSessionId", waiterSessionId, "compatibility", link.sharedworld.compat.LocalCompatibility.capture()), ObserveWaitingResponseDto.class, true);
     }
 
     public WorldRuntimeStatusDto cancelWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
@@ -436,11 +439,12 @@ public final class SharedWorldApiClient {
             body.put("minecraftVersion", minecraftVersion);
         }
         body.put("hostMods", link.sharedworld.platform.SharedWorldPlatform.get().gameplayMods());
+        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
         body.put("files", files);
         body.put("packs", packs);
         return request(
                 "POST",
-                "/worlds/" + worldId + "/uploads/finalize-snapshot",
+                "/worlds/" + worldId + "/uploads/finalize-compatible-snapshot",
                 body,
                 SnapshotManifestDto.class,
                 true,

@@ -18,6 +18,20 @@ pub async fn enter_session(
     request: &EnterSessionRequest,
     now: Instant,
 ) -> HttpResult<EnterSessionResponse> {
+    enter_session_checked(svc, ctx, world_id, request, None, now).await
+}
+
+pub async fn enter_compatible_session(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str,
+    request: &CompatibleEnterSessionRequest, now: Instant,
+) -> HttpResult<EnterSessionResponse> {
+    enter_session_checked(svc, ctx, world_id, &request.session, Some(&request.compatibility), now).await
+}
+
+async fn enter_session_checked(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &EnterSessionRequest,
+    compatibility: Option<&CompatibilityProfile>, now: Instant,
+) -> HttpResult<EnterSessionResponse> {
     let actor = session_actor_of(svc, ctx, world_id).await?;
     // Access verdicts first; without touching coordinator state.
     if !actor.membership_active {
@@ -28,6 +42,7 @@ pub async fn enter_session(
             .await?;
     }
     let world = get_world(svc, ctx, world_id, now).await?;
+    super::compatibility::require_match(svc, world_id, compatibility).await?;
     // 0.3.2+ clients never read the manifest body here.
     let latest_manifest = if ctx.client_at_least(0, 3, 2) {
         None
@@ -70,6 +85,22 @@ pub async fn observe_waiting(
     request: &ObserveWaitingRequest,
     now: Instant,
 ) -> HttpResult<ObserveWaitingResponse> {
+    observe_waiting_checked(svc, ctx, world_id, request, None, now).await
+}
+
+pub async fn observe_compatible_waiting(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str,
+    request: &CompatibleObserveWaitingRequest, now: Instant,
+) -> HttpResult<ObserveWaitingResponse> {
+    observe_waiting_checked(svc, ctx, world_id, &request.waiting, Some(&request.compatibility), now).await
+}
+
+async fn observe_waiting_checked(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &ObserveWaitingRequest,
+    compatibility: Option<&CompatibilityProfile>, now: Instant,
+) -> HttpResult<ObserveWaitingResponse> {
+    require_active_membership(svc, ctx, world_id).await?;
+    super::compatibility::require_match(svc, world_id, compatibility).await?;
     let actor = session_actor_of(svc, ctx, world_id).await?;
     let waiter = waiter_id_of(request.waiter_session_id.as_ref());
     let observation = svc

@@ -441,6 +441,27 @@ impl Repository {
         motd: Option<String>,
         custom_icon_storage_key: Option<String>,
     ) -> Result<WorldDetails, DbError> {
+        self.create_world_with_compatibility(actor, name, slug, storage, motd, custom_icon_storage_key, None).await
+    }
+
+    pub async fn get_world_compatibility_json(&self, world_id: &str) -> Result<Option<String>, DbError> {
+        let w = world_id.to_string();
+        self.db.read(move |c| {
+            c.query_one("worlds.compatibility", "SELECT compatibility_json FROM worlds WHERE id = ? AND deleted_at IS NULL",
+                params![w], |r| r.get::<_, Option<String>>(0)).map(Option::flatten)
+        }).await
+    }
+
+    pub async fn create_world_with_compatibility(
+        &self,
+        actor: &Actor,
+        name: &str,
+        slug: &str,
+        storage: WorldStorageBinding,
+        motd: Option<String>,
+        custom_icon_storage_key: Option<String>,
+        compatibility_json: Option<String>,
+    ) -> Result<WorldDetails, DbError> {
         let id = new_id("world");
         let now = time::now_iso();
         let unique_slug = format!("{slug}-{}", &id[id.len().saturating_sub(8)..]);
@@ -452,8 +473,8 @@ impl Repository {
             .write(move |c| {
                 c.execute(
                     "worlds.insert",
-                    "INSERT INTO worlds (id, slug, name, motd, custom_icon_storage_key, owner_uuid, storage_provider, storage_account_id, created_at, deleted_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                    "INSERT INTO worlds (id, slug, name, motd, custom_icon_storage_key, owner_uuid, storage_provider, storage_account_id, created_at, deleted_at, compatibility_json)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
                     params![
                         id2,
                         unique_slug,
@@ -463,7 +484,8 @@ impl Repository {
                         actor.player_uuid,
                         storage.provider.as_str(),
                         storage.storage_account_id,
-                        now
+                        now,
+                        compatibility_json
                     ],
                 )?;
                 c.execute(
