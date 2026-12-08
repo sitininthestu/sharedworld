@@ -113,3 +113,28 @@ async fn wrong_protocol_and_stale_request_cannot_publish_or_claim() {
     let cancelled = SoloPublicationRequest { negotiation_id: old_ticket, ..stale };
     assert_eq!(solo::consent_publication(&env.svc, &owner(), wid, &cancelled, time::now()).await.unwrap_err().code, "stale_host_negotiation");
 }
+
+#[tokio::test]
+async fn publication_consent_expires_and_cancellation_invalidates_an_already_granted_permit() {
+    let env = TestEnv::new().await;
+    let created = create(&env).await;
+    let wid = &created.world.summary.id;
+    let a = &created.initial_upload_assignment;
+    let now = time::now();
+    solo::heartbeat(&env.svc, &owner(), wid, &beat(a, true, None), now).await.unwrap();
+    invite(&env, wid).await;
+    let waiting = session::enter_solo_session(&env.svc, &guest(), wid, &entry(), now).await.unwrap();
+    let response = solo::heartbeat(&env.svc, &owner(), wid, &beat(a, true, None), now).await.unwrap();
+    let request = SoloPublicationRequest { runtime_epoch: a.runtime_epoch, host_token: a.host_token.clone(),
+        negotiation_id: response.negotiation.negotiation_id.unwrap(), compatibility: profile() };
+    solo::consent_publication(&env.svc, &owner(), wid, &request, now).await.unwrap();
+    let later = now + chrono::Duration::seconds(11);
+    let expired = solo::heartbeat(&env.svc, &owner(), wid, &beat(a, true, Some("join.example:25565")), later).await.unwrap_err();
+    assert_eq!(expired.code, "publication_consent_required");
+    solo::consent_publication(&env.svc, &owner(), wid, &request, later).await.unwrap();
+    session::cancel_waiting(&env.svc, &guest(), wid, &WaiterSessionRequest {
+        waiter_session_id: waiting.waiter_session_id.map(serde_json::Value::String)
+    }, later).await.unwrap();
+    let cancelled = solo::heartbeat(&env.svc, &owner(), wid, &beat(a, true, Some("join.example:25565")), later).await.unwrap_err();
+    assert_eq!(cancelled.code, "publication_consent_required");
+}

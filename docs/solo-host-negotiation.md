@@ -1,7 +1,14 @@
 # Solo ownership and host negotiation design
 
-Status: next implementation contract. These states and messages are not active
-in the current mod. Compatibility v1 remains the prerequisite.
+Status: protocol 2 now implements private solo ownership and an explicit choice
+to share from the current player's computer. See [solo ownership](solo-ownership.md)
+for the implemented routes, limits and checks. Exact compatibility remains a
+prerequisite. Performance measurement, automatic host ranking and controlled
+migration below are the next design contract, not implemented features.
+
+Every active invited member may open the latest saved world first, even while
+the creator is offline. Creator/administrator status grants no hosting priority.
+The coordinator grants one exclusive epoch; a later arrival waits or connects.
 
 ## State and authority
 
@@ -26,8 +33,11 @@ call LAN publication or create an e4mc tunnel. A second player merely appearing
 online does not trigger networking; an authenticated, compatible join request
 does. The joiner waits until the server grants a usable connection target.
 
-The coordinator remains the only source of epoch/token authority. New phases
-require an explicit protocol capability on world creation, entry and heartbeat.
+The coordinator remains the only source of epoch/token authority. Solo ownership
+requires an explicit protocol capability on world creation, entry and heartbeat.
+The implemented protocol represents a ready private world as `host-live` with a
+null join target; it does not add a new wire phase. The conceptual states above
+also include future selection and migration behavior.
 Clients that cannot understand solo/negotiation must receive an upgrade error;
 they cannot be allowed to interpret an unknown phase as idle or claim a second
 writer. Legacy and compatibility-v1-only worlds keep their existing protocol.

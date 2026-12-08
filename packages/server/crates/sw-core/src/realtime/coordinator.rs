@@ -119,7 +119,7 @@ pub struct WorldCoordinator {
     solo_protocol: bool,
     solo_negotiation_key: Vec<String>,
     solo_negotiation_id: Option<String>,
-    solo_publication_epoch: Option<(i64, Instant)>,
+    solo_publication_epoch: Option<(i64, String, Instant)>,
 }
 
 enum Immediate {
@@ -264,7 +264,7 @@ impl WorldCoordinator {
         if negotiation.joiners.is_empty() || negotiation.negotiation_id.as_deref() != Some(negotiation_id) {
             return Err(HttpError::new(409, "stale_host_negotiation", "That join request is no longer current."));
         }
-        self.solo_publication_epoch = Some((runtime.runtime_epoch, now + chrono::Duration::seconds(10)));
+        self.solo_publication_epoch = Some((runtime.runtime_epoch, negotiation_id.to_string(), now + chrono::Duration::seconds(10)));
         Ok(())
     }
 
@@ -274,8 +274,15 @@ impl WorldCoordinator {
         let runtime = self.require_authorized_runtime(actor, request.runtime_epoch, request.host_token.as_deref(),
             &[WorldRuntimePhase::HostStarting, WorldRuntimePhase::HostLive, WorldRuntimePhase::HostFinalizing], now).await?;
         if let Some(target) = request.join_target.as_deref().filter(|s| !s.trim().is_empty()) {
-            if !world_ready || (runtime.join_target.as_deref() != Some(target)
-                && !self.solo_publication_epoch.as_ref().is_some_and(|(epoch, deadline)| *epoch == runtime.runtime_epoch && deadline > &now)) {
+            let permitted = if runtime.join_target.as_deref() == Some(target) {
+                true
+            } else {
+                let negotiation = self.solo_negotiation(now).await?;
+                !negotiation.joiners.is_empty() && self.solo_publication_epoch.as_ref().is_some_and(|(epoch, ticket, deadline)|
+                    *epoch == runtime.runtime_epoch && deadline > &now
+                        && negotiation.negotiation_id.as_deref() == Some(ticket.as_str()))
+            };
+            if !world_ready || !permitted {
                 return Err(HttpError::new(409, "publication_consent_required", "Select and confirm a host before sharing this world."));
             }
         }
