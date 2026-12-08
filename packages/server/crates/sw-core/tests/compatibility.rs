@@ -84,10 +84,17 @@ async fn snapshot_finalization_cannot_replace_or_bypass_the_baseline() {
     let mut changed = profile();
     changed.loader = "forge".into();
     let denied = snapshots::finalize_compatible_snapshot(&env.svc, &owner(), wid, &CompatibleFinalizeSnapshotRequest {
-        snapshot, compatibility: changed,
+        snapshot: snapshot.clone(), compatibility: changed,
     }, time::now()).await.unwrap_err();
     assert_eq!(denied.code, "modpack_mismatch");
     assert!(env.svc.repository.get_latest_snapshot_stamp(wid).await.unwrap().is_none());
+    let accepted = snapshots::finalize_compatible_snapshot(&env.svc, &owner(), wid, &CompatibleFinalizeSnapshotRequest {
+        snapshot: FinalizeSnapshotRequest { minecraft_version: Some(profile().minecraft_version), ..snapshot },
+        compatibility: profile(),
+    }, time::now()).await.unwrap();
+    assert_eq!(env.svc.repository.get_latest_snapshot_stamp(wid).await.unwrap(), Some(accepted.snapshot_id));
+    let json = env.svc.repository.get_world_compatibility_json(wid).await.unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<CompatibilityProfile>(&json).unwrap(), profile());
 }
 
 #[tokio::test]

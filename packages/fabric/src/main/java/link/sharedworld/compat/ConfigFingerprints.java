@@ -43,7 +43,7 @@ public final class ConfigFingerprints {
                 if (file.equals(root)) continue;
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 // Exact root names only; arbitrary similarly-named mod configs still count.
-                if (LOCAL_STATE.contains(relative)) continue;
+                if (LOCAL_STATE.contains(relative.toLowerCase(java.util.Locale.ROOT))) continue;
                 var before = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 checkOrdinary(before);
                 if (before.isDirectory()) continue;

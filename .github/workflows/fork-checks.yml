@@ -2,7 +2,7 @@ name: Fork checks
 on:
   pull_request:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -34,7 +34,7 @@ jobs:
       - run: cargo test --locked -p sw-contracts
       - run: cargo test --locked -p sw-db
       - run: cargo test --locked -p sw-core --test compatibility
-      - run: cargo check --locked -p sw-http
+      - run: cargo test --locked -p sw-http --lib
   loader-compile:
     runs-on: ubuntu-latest
     timeout-minutes: 30

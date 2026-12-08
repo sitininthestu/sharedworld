@@ -59,6 +59,7 @@ public final class CompatibilityChecks {
         Files.writeString(config.resolve("nested/settings.json"), "{}");
         Files.writeString(config.resolve("sharedworld-sessions.json"), "private-token");
         Files.writeString(config.resolve("sharedworld-client.json"), "personal-preference");
+        Files.writeString(config.resolve("SHAREDWORLD-SESSIONS.JSON"), "private-token-case-alias");
         Files.writeString(config.resolve("sharedworld-example.toml"), "still-required");
         var hashes = ConfigFingerprints.capture(config);
         check(hashes.size() == 3, "exclude only exact root SharedWorld state paths"); passed++;

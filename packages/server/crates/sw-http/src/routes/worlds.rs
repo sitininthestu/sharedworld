@@ -14,7 +14,7 @@ use sw_core::time;
 
 use super::param;
 use crate::auth::Auth;
-use crate::body::JsonBody;
+use crate::body::{CompatibilityBody, JsonBody};
 use crate::error::{json_response, no_content, ok_json, ApiResult};
 use crate::state::AppState;
 
@@ -80,7 +80,7 @@ async fn create_world(
 async fn create_compatible_world(
     State(state): State<Arc<AppState>>,
     Auth(ctx): Auth,
-    JsonBody(req): JsonBody<CompatibleCreateWorldRequest>,
+    CompatibilityBody(req): CompatibilityBody<CompatibleCreateWorldRequest>,
 ) -> ApiResult<Response> {
     Ok(json_response(StatusCode::CREATED,
         &worlds::create_compatible_world(&state.svc(), &ctx, &req, time::now()).await?))

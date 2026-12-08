@@ -13,7 +13,7 @@ use sw_core::time;
 
 use super::param;
 use crate::auth::Auth;
-use crate::body::JsonBody;
+use crate::body::{CompatibilityBody, JsonBody};
 use crate::error::{ok_json, ApiResult};
 use crate::state::AppState;
 
@@ -54,7 +54,7 @@ async fn runtime_status(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P) -
 
 async fn enter_compatible(
     State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
-    JsonBody(req): JsonBody<CompatibleEnterSessionRequest>,
+    CompatibilityBody(req): CompatibilityBody<CompatibleEnterSessionRequest>,
 ) -> ApiResult<Response> {
     let w = param(&p, "worldId")?;
     Ok(ok_json(&session::enter_compatible_session(&s.svc(), &ctx, &w, &req, time::now()).await?))
@@ -62,7 +62,7 @@ async fn enter_compatible(
 
 async fn observe_compatible(
     State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
-    JsonBody(req): JsonBody<CompatibleObserveWaitingRequest>,
+    CompatibilityBody(req): CompatibilityBody<CompatibleObserveWaitingRequest>,
 ) -> ApiResult<Response> {
     let w = param(&p, "worldId")?;
     Ok(ok_json(&session::observe_compatible_waiting(&s.svc(), &ctx, &w, &req, time::now()).await?))

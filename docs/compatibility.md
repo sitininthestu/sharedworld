@@ -16,6 +16,8 @@ upload. Hash equality is a compatibility claim, not proof of an unmodified clien
 | Finalize snapshot | `POST /worlds/{id}/uploads/finalize-compatible-snapshot` | Epoch/token authority, then profile and snapshot version |
 
 Each request carries `compatibility` alongside the existing operation fields.
+Create, enter and observe bodies are capped at 1 MiB before JSON deserialization;
+snapshot finalization retains the existing larger manifest budget.
 The Java client recaptures its profile for these operations. Separate routes
 mean an older backend cannot silently ignore the new field. There is no fallback.
 The legacy entry/observe/finalize routes reject protected worlds with
@@ -41,7 +43,7 @@ v1 conservatively hashes every regular file under the loader's config directory,
 excluding only these exact root files containing SharedWorld machine state:
 `sharedworld-client.json`, `sharedworld-sessions.json`, `sharedworld-worlds.json`,
 `sharedworld-recovery.json`, `sharedworld-host-recovery.json`, and
-`sharedworld-release.json`. Nested similarly-named files still count. This policy
+`sharedworld-release.json` (including case aliases). Nested similarly-named files still count. This policy
 can reject differences in UI-only configs; explicit owner-approved exclusions
 need a future versioned policy. World-local `serverconfig` is already part of the
 shared snapshot rather than this machine-config inventory.
