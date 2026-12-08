@@ -64,6 +64,8 @@ public final class CompatibilityChecks {
         var hashes = ConfigFingerprints.capture(config);
         check(hashes.size() == 3, "exclude only exact root SharedWorld state paths"); passed++;
         check(hashes.get("example.toml").equals(LocalWorldHasher.hashBytes("value=1".getBytes(java.nio.charset.StandardCharsets.UTF_8))), "SHA-256 fingerprint"); passed++;
+        Files.writeString(config.resolve("sharedworld-sessions.json.tmp"), "token-during-atomic-save");
+        check(ConfigFingerprints.capture(config).equals(hashes), "atomic state-file temps never pin personal tokens"); passed++;
         Files.writeString(config.resolve("sharedworld-sessions.json"), "different-private-token");
         check(ConfigFingerprints.capture(config).equals(hashes), "tokens never affect compatibility"); passed++;
         Files.writeString(config.resolve("example.toml"), "value=2");

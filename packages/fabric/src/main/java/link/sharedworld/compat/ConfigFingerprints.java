@@ -43,7 +43,11 @@ public final class ConfigFingerprints {
                 if (file.equals(root)) continue;
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 // Exact root names only; arbitrary similarly-named mod configs still count.
-                if (LOCAL_STATE.contains(relative.toLowerCase(java.util.Locale.ROOT))) continue;
+                String localName = relative.toLowerCase(java.util.Locale.ROOT);
+                // AtomicJsonFile writes these sibling temps; they can contain tokens
+                // and must never become part of a world's permanent baseline.
+                if (localName.endsWith(".tmp")) localName = localName.substring(0, localName.length() - 4);
+                if (LOCAL_STATE.contains(localName)) continue;
                 var before = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 checkOrdinary(before);
                 if (before.isDirectory()) continue;
