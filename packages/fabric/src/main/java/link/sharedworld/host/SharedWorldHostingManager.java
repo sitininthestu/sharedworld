@@ -102,6 +102,11 @@ public final class SharedWorldHostingManager {
     private volatile boolean startupCancelRequested;
     private volatile boolean cancelLeaseReleaseSettled;
     private volatile String publishedJoinTarget;
+    private boolean soloPublicationPermitted;
+    private boolean soloPublicationConsentInFlight;
+    private String soloPromptedNegotiation;
+    private long lastSoloHeartbeatNanos;
+    private long soloPublicationPermitUntilNanos;
     private volatile CoordinatedRelease coordinatedRelease = CoordinatedRelease.NONE;
     private volatile long phaseStartedAt;
     private volatile long lastHeartbeatAt;
@@ -378,7 +383,12 @@ public final class SharedWorldHostingManager {
         // publish; fail while the launching screen is still up rather than
         // after the snapshot has been downloaded and the world has loaded.
         // publishIfNeeded re-checks at publish time as the safety net.
-        switch (CustomJoinAddressPolicy.publishMode(this.customJoinAddressResolver.get(), this.e4mcAvailable.getAsBoolean())) {
+        this.soloPublicationPermitted = false;
+        this.soloPublicationConsentInFlight = false;
+        this.soloPromptedNegotiation = null;
+        this.lastSoloHeartbeatNanos = 0L;
+        if (this.apiClient.isSoloWorld(world.id())) this.apiClient.beginSoloAttempt(world.id());
+        if (!this.apiClient.isSoloWorld(world.id())) switch (CustomJoinAddressPolicy.publishMode(this.customJoinAddressResolver.get(), this.e4mcAvailable.getAsBoolean())) {
             case FAIL_INVALID_ADDRESS -> {
                 fail(SharedWorldText.string("screen.sharedworld.hosting_invalid_custom_address"), null);
                 return;
@@ -453,6 +463,7 @@ public final class SharedWorldHostingManager {
         if (driveHostConfirmation(now)) {
             return;
         }
+        if (driveSoloSharing(minecraft)) return;
         driveLiveLease(now);
         driveRunningLoop(now);
     }
@@ -509,8 +520,74 @@ public final class SharedWorldHostingManager {
         if (!isClientReadyForPublish(minecraft)) {
             return true;
         }
-        publishIfNeeded(minecraft.getSingleplayerServer());
+        if (this.apiClient.isSoloWorld(this.world.id())) {
+            this.apiClient.markSoloWorldReady(this.world.id(), this.runtimeEpoch);
+            setPhase(Phase.CONFIRMING_HOST);
+            confirmHostSession(null);
+        } else {
+            publishIfNeeded(minecraft.getSingleplayerServer());
+        }
         return true;
+    }
+
+    /** Sharing requires both an authenticated join request and this host's explicit choice. */
+    private boolean driveSoloSharing(Minecraft minecraft) {
+        if (this.phase != Phase.RUNNING || this.coordinatedRelease != CoordinatedRelease.NONE
+                || this.publishedJoinTarget != null || !this.apiClient.isSoloWorld(this.world.id())) return false;
+        if (!minecraft.hasSingleplayerServer() || this.clientWorldGate.isForeignServerOpen(this.worldStore.workingCopy(this.world.id()))) return false;
+        var negotiation = this.apiClient.soloNegotiation(this.world.id());
+        boolean current = negotiation != null && negotiation.runtimeEpoch() == this.runtimeEpoch
+                && negotiation.negotiationId() != null && negotiation.joiners() != null && negotiation.joiners().length > 0;
+        if (this.soloPublicationPermitted) {
+            this.soloPublicationPermitted = false;
+            if (!current || !negotiation.negotiationId().equals(this.soloPromptedNegotiation)
+                    || System.nanoTime() > this.soloPublicationPermitUntilNanos) return false;
+            var mode = CustomJoinAddressPolicy.publishMode(this.customJoinAddressResolver.get(), this.e4mcAvailable.getAsBoolean());
+            switch (mode) {
+                case FAIL_INVALID_ADDRESS, FAIL_NEEDS_E4MC_OR_ADDRESS -> {
+                    if (minecraft.player != null) minecraft.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                            "Sharing needs e4mc or a valid join address. You can keep playing solo."), false);
+                    return false;
+                }
+                default -> {}
+            }
+            publishIfNeeded(minecraft.getSingleplayerServer());
+            return true;
+        }
+        if (!current || this.soloPublicationConsentInFlight || minecraft.screen != null
+                || negotiation.negotiationId().equals(this.soloPromptedNegotiation)) return false;
+        HostAttemptContext context = currentAttemptContext();
+        String ticket = negotiation.negotiationId();
+        this.soloPromptedNegotiation = ticket;
+        String names = java.util.Arrays.stream(negotiation.joiners()).limit(8)
+                .map(link.sharedworld.api.SharedWorldModels.RoomPlayerDto::playerName).collect(java.util.stream.Collectors.joining(", "));
+        minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(accepted -> {
+            minecraft.setScreen(null);
+            if (!accepted || !isCurrentAttempt(context)) return;
+            this.soloPublicationConsentInFlight = true;
+            CompletableFuture.runAsync(() -> {
+                try {
+                    this.apiClient.consentSoloPublication(context.worldId(), context.runtimeEpoch(), context.hostToken(), ticket);
+                    dispatchToMainThread(() -> {
+                        if (isCurrentAttempt(context)) {
+                            this.soloPublicationPermitted = true;
+                            this.soloPublicationPermitUntilNanos = System.nanoTime() + 8_000_000_000L;
+                        }
+                    });
+                } catch (Exception error) {
+                    dispatchToMainThread(() -> {
+                        if (isCurrentAttempt(context) && minecraft.player != null) minecraft.player.displayClientMessage(
+                                net.minecraft.network.chat.Component.literal("That join request could not be confirmed. You can keep playing solo."), false);
+                    });
+                } finally {
+                    dispatchToMainThread(() -> { if (isCurrentAttempt(context)) this.soloPublicationConsentInFlight = false; });
+                }
+            }, this.backgroundExecutor);
+        }, net.minecraft.network.chat.Component.literal("Join request"),
+                net.minecraft.network.chat.Component.literal(names + " would like to join. Share this world from your computer?"),
+                net.minecraft.network.chat.Component.literal("Share from this computer"),
+                net.minecraft.network.chat.Component.literal("Keep playing solo")));
+        return false;
     }
 
     private boolean driveJoinTargetAcquisition() {
@@ -537,7 +614,7 @@ public final class SharedWorldHostingManager {
             return false;
         }
         String joinTarget = this.publishedJoinTarget;
-        if (joinTarget == null || joinTarget.isBlank()) {
+        if ((joinTarget == null || joinTarget.isBlank()) && !this.apiClient.isSoloWorld(this.world.id())) {
             fail(SharedWorldText.string("screen.sharedworld.hosting_lost_join_target"), null);
             return true;
         }
@@ -553,6 +630,11 @@ public final class SharedWorldHostingManager {
 
     private void driveLiveLease(long now) {
         if (!HostLifecyclePolicy.shouldMaintainLiveLease(this.phase)) {
+            return;
+        }
+        if (this.apiClient.isSoloWorld(this.world.id()) && this.lastSoloHeartbeatNanos != 0L
+                && System.nanoTime() - this.lastSoloHeartbeatNanos > 10_000_000_000L) {
+            handleHostAuthorityLost("The world connection was lost. Your local copy is being preserved before leaving the shared world.");
             return;
         }
         if (this.coordinatedRelease != CoordinatedRelease.NONE) {
@@ -574,6 +656,9 @@ public final class SharedWorldHostingManager {
      * settings/membership changes request an immediate heartbeat instead.
      */
     private boolean shouldAttemptLiveHeartbeat(long now) {
+        if (this.world != null && this.apiClient.isSoloWorld(this.world.id())) {
+            return now - this.lastHeartbeatAt >= 2_000L && now - this.lastHeartbeatAttemptAt >= HEARTBEAT_RETRY_INTERVAL_MS;
+        }
         // A pushed settings/membership change bypasses the base cadence;
         // only retry pacing applies, so kicks and settings edits reach the
         // running server within about a second, not a heartbeat interval.
@@ -1103,8 +1188,10 @@ public final class SharedWorldHostingManager {
             return;
         }
         this.lastHeartbeatAt = System.currentTimeMillis();
+        if (this.apiClient.isSoloWorld(context.worldId())) this.lastSoloHeartbeatNanos = System.nanoTime();
         this.heartbeatIntervalMs = link.sharedworld.util.ServerPacing.clampSuggestedInterval(
                 runtime.suggestedHeartbeatIntervalMs(), HEARTBEAT_INTERVAL_MS, MAX_SUGGESTED_HEARTBEAT_INTERVAL_MS);
+        if (this.apiClient.isSoloWorld(context.worldId())) this.heartbeatIntervalMs = 2_000L;
         this.autosaveIntervalMs = link.sharedworld.util.ServerPacing.clampSuggestedInterval(
                 runtime.suggestedAutosaveIntervalMs(), AUTOSAVE_INTERVAL_MS, MAX_SUGGESTED_AUTOSAVE_INTERVAL_MS);
         if (this.consecutiveHeartbeatFailures > HEARTBEAT_FAILURES_BEFORE_WARNING && this.phase == Phase.RUNNING) {
@@ -1116,8 +1203,8 @@ public final class SharedWorldHostingManager {
         if (this.phase == Phase.CONFIRMING_HOST
                 && this.world != null
                 && "host-live".equals(runtime.phase())
-                && confirmedJoinTarget != null
-                && confirmedJoinTarget.equals(this.publishedJoinTarget)) {
+                && ((confirmedJoinTarget != null && confirmedJoinTarget.equals(this.publishedJoinTarget))
+                    || (this.apiClient.isSoloWorld(this.world.id()) && confirmedJoinTarget == null && this.publishedJoinTarget == null))) {
             this.lastAutosaveAt = this.lastHeartbeatAt;
             this.autosaveNotBefore = 0L;
             saveHostRecoveryMarker();
@@ -1159,6 +1246,10 @@ public final class SharedWorldHostingManager {
 
     private void handleHeartbeatFailure(HostAttemptContext context, Exception exception, boolean duringSnapshotUpload) {
         if (!isCurrentAttempt(context)) {
+            return;
+        }
+        if (SharedWorldApiClient.isPublicationConsentError(exception)) {
+            handleHostAuthorityLost("World sharing could not be confirmed. Your local copy is being preserved before leaving.");
             return;
         }
         if (SharedWorldApiClient.isDeletedWorldError(exception)) {

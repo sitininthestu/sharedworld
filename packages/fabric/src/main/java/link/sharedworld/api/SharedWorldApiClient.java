@@ -64,6 +64,9 @@ public final class SharedWorldApiClient {
     private final SessionIdentityProvider sessionIdentityProvider;
     private final ProfileCertificateProvider certificateProvider;
     private final CompatibilityProvider compatibilityProvider;
+    private final java.util.Set<String> soloWorlds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, Long> soloReadyEpochs = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, SoloSessionModels.Negotiation> soloNegotiations = new java.util.concurrent.ConcurrentHashMap<>();
     private SessionPersistence sessionPersistence;
     private SessionTokenDto cachedSession;
     private boolean cachedSessionIsDev;
@@ -190,7 +193,10 @@ public final class SharedWorldApiClient {
                 body.put("linkedStorageProvider", linkedStorageProvider);
             }
         }
-        return request("POST", "/worlds/compatible", body, CreateWorldResultDto.class, true);
+        body.put("hostingProtocol", 2);
+        CreateWorldResultDto result = request("POST", "/worlds/solo", body, CreateWorldResultDto.class, true);
+        this.soloWorlds.add(result.world().id());
+        return result;
     }
 
     public WorldDetailsDto updateWorld(
@@ -314,7 +320,10 @@ public final class SharedWorldApiClient {
         body.put("waiterSessionId", waiterSessionId);
         body.put("acknowledgeUncleanShutdown", acknowledgeUncleanShutdown);
         body.put("compatibility", this.compatibilityProvider.capture());
-        return request("POST", "/worlds/" + worldId + "/session/enter-compatible", body, EnterSessionResponseDto.class, true);
+        body.put("hostingProtocol", 2);
+        EnterSessionResponseDto result = request("POST", "/worlds/" + worldId + "/session/enter-solo", body, EnterSessionResponseDto.class, true);
+        this.soloWorlds.add(worldId);
+        return result;
     }
 
     public WorldRuntimeStatusDto runtimeStatus(String worldId) throws IOException, InterruptedException {
@@ -332,7 +341,30 @@ public final class SharedWorldApiClient {
         if (minecraftVersion != null) {
             body.put("minecraftVersion", minecraftVersion);
         }
+        if (isSoloWorld(worldId)) {
+            body.put("hostingProtocol", 2);
+            body.put("worldReady", java.util.Objects.equals(this.soloReadyEpochs.get(worldId), runtimeEpoch));
+            SoloSessionModels.Heartbeat response = request("POST", "/worlds/" + worldId + "/heartbeat-solo", body, SoloSessionModels.Heartbeat.class, true);
+            if (response == null || response.heartbeat() == null) throw new IOException("Missing solo ownership confirmation.");
+            if (response.negotiation() != null) this.soloNegotiations.compute(worldId, (id, previous) ->
+                    previous != null && previous.runtimeEpoch() > response.negotiation().runtimeEpoch() ? previous : response.negotiation());
+            return response.heartbeat();
+        }
         return request("POST", "/worlds/" + worldId + "/heartbeat", body, SharedWorldModels.HostHeartbeatResponseDto.class, true);
+    }
+
+    public boolean isSoloWorld(String worldId) { return this.soloWorlds.contains(worldId); }
+    public void beginSoloAttempt(String worldId) {
+        this.soloReadyEpochs.remove(worldId);
+        this.soloNegotiations.remove(worldId);
+    }
+    public void markSoloWorldReady(String worldId, long epoch) { this.soloReadyEpochs.put(worldId, epoch); }
+    public SoloSessionModels.Negotiation soloNegotiation(String worldId) { return this.soloNegotiations.get(worldId); }
+    public void consentSoloPublication(String worldId, long epoch, String token, String negotiation) throws IOException, InterruptedException {
+        SoloSessionModels.Publication result = request("POST", "/worlds/" + worldId + "/publication/consent", Map.of(
+                "runtimeEpoch", epoch, "hostToken", token, "negotiationId", negotiation,
+                "compatibility", this.compatibilityProvider.capture()), SoloSessionModels.Publication.class, true);
+        if (result == null || !result.accepted()) throw new IOException("World sharing was not confirmed.");
     }
 
     /** Persist the managed server's current gamerule/difficulty/game-mode values (host runtime authority, not ownership). */
@@ -399,8 +431,10 @@ public final class SharedWorldApiClient {
     }
 
     public ObserveWaitingResponseDto observeWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
-        return request("POST", "/worlds/" + worldId + "/session/waiting/observe-compatible",
-                Map.of("waiterSessionId", waiterSessionId, "compatibility", this.compatibilityProvider.capture()), ObserveWaitingResponseDto.class, true);
+        ObserveWaitingResponseDto result = request("POST", "/worlds/" + worldId + "/session/waiting/observe-solo",
+                Map.of("waiterSessionId", waiterSessionId, "compatibility", this.compatibilityProvider.capture(), "hostingProtocol", 2), ObserveWaitingResponseDto.class, true);
+        this.soloWorlds.add(worldId);
+        return result;
     }
 
     public WorldRuntimeStatusDto cancelWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
@@ -1258,6 +1292,11 @@ public final class SharedWorldApiClient {
         return apiError != null
                 && apiError.status() == 409
                 && "host_not_active".equals(apiError.error());
+    }
+
+    public static boolean isPublicationConsentError(Throwable error) {
+        SharedWorldApiException apiError = findApiError(error);
+        return apiError != null && "publication_consent_required".equals(apiError.error());
     }
 
     /**

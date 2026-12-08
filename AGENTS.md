@@ -6,6 +6,8 @@ This fork is being developed for Coop. Preserve upstream MIT attribution.
 
 - Security and world integrity have priority over convenience.
 - Friends list and direct invitations similar to Essential.
+- Any active invited member can open the latest saved world first, with the
+  creator offline. Creator/administrator status gives no hosting priority.
 - Start in singleplayer, holding exclusive cloud ownership. Do not publish a LAN
   server or open a tunnel just because the first player enters.
 - When another member joins, choose the best eligible, consenting host using

@@ -6,13 +6,18 @@ The download-boundary security milestone is in the first draft PR. Strict
 modpack compatibility now has client adapters, immutable database baselines,
 server entry/promotion/upload guards and regression checks in a subsequent draft.
 See [the compatibility contract](compatibility.md) for routes, policy limits and
-rollout requirements. Solo ownership and host selection remain subsequent work.
+rollout requirements. A third draft adds protocol-2 solo ownership: any active
+invited member may start first, autosaves remain active without publishing a
+multiplayer address, and a waiting join request requires an explicit choice to
+share from the current computer. See [solo ownership](solo-ownership.md).
+Performance-based host selection and migration remain subsequent work.
 
 ## Safe download boundaries
 
 The first implementation hardens the existing shared sync code, which is compiled
-by Fabric, Forge and NeoForge. Hosting behavior and the backend protocol have not
-changed yet.
+by Fabric, Forge and NeoForge. Its security changes preserve the original pack
+representation. Later milestones add compatibility and solo hosting protocols
+independently of that representation.
 
 - Validate world-relative names before downloading or applying a plan, including
   retained files, loose downloads, non-region packs and region bundles.
@@ -46,6 +51,7 @@ claim that the backend is trustworthy merely because hashes match.
 | Security | Authenticated identities, explicit membership and host consent, least-privilege cloud access, short-lived scoped credentials, safe filesystem handling |
 | World integrity | One cloud write authority with monotonically fenced epochs; verified final snapshots, backups, safe crash recovery and partition handling |
 | Solo play | First member runs the integrated singleplayer world and holds the cloud lock without publishing multiplayer or starting a tunnel |
+| First access | Any active invited member can start the latest saved world with the creator offline; creator status grants no hosting priority |
 | Second member | Negotiate exact compatibility and consent, compare fresh performance/network evidence, then select a host |
 | Better host | Explain the expected improvement and ask players before a disruptive migration |
 | Host departure | Freeze/save, verify upload, retire old authority, grant successor authority, reconnect; no simultaneous writers |
@@ -59,14 +65,15 @@ the integrated server that runs the world.
 
 ## Implementation sequence
 
-1. **Download boundary security** — this change, with malicious pack/plan fixtures.
+1. **Download boundary security** - implemented in draft PR 1, with malicious pack/plan fixtures.
 2. **Strict compatibility and identity contracts** — record mod versions and
    config fingerprints, classify required vs client-only mods through explicit
-   rules, validate at the authority before issuing a host assignment. Current
-   mod-id/name lists and version warnings are insufficient for this requirement.
+   rules, validate at the authority before issuing a host assignment. Implemented
+   in draft PR 2 with immutable profiles, server guards and loader adapters.
 3. **Solo ownership protocol** — add a negotiated protocol capability and a solo
-   phase that keeps lease/backup protection without a join target. Gate the new
-   flow so old clients cannot bypass the transition.
+   state that keeps lease/backup protection without a join target. Implemented
+   in draft PR 3 with immutable world protocol gates and explicit publication
+   consent; older clients cannot enter or heartbeat a protocol-2 world.
 4. **Join negotiation and host election** — measure server tick headroom,
    available memory and network quality; collect only necessary telemetry.
    Reject incompatible, stale, unauthorized or nonconsenting candidates before
@@ -87,10 +94,12 @@ same fixtures. The runner compiles production sources with `--release 17`, check
 valid v1 round trips, malicious pack metadata and paths, plan preflight, existing
 file preservation and symlink handling where the OS permits symlink creation.
 
-Initial local result: **222 checks passed; 1 symbolic-link fixture group skipped**
-because Windows denied link creation. The same regression harness fails against
-the original pack reader. Full Gradle/JUnit and loader builds have not run in
-this environment.
+CI runs 227 download-security checks and 50 compatibility checks, Rust contract,
+database, authority and HTTP tests, and full unit suites for Fabric, Forge and
+NeoForge. All five jobs passed on the compatibility milestone. The solo milestone
+adds authority, protocol and client lifecycle regressions; its pull request's
+checks are the source of truth for the latest revision. The local Windows runner
+skips symbolic-link creation when Windows denies it.
 
 ```powershell
 .\scripts\test-world-sync-security.ps1 -JdkPath 'C:\path\to\jdk'

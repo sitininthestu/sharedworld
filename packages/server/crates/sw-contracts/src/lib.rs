@@ -15,12 +15,14 @@
 
 pub mod realtime;
 pub mod compatibility;
+pub mod solo;
 pub mod sync;
 pub mod timing;
 pub mod types;
 
 pub use realtime::*;
 pub use compatibility::*;
+pub use solo::*;
 pub use sync::*;
 pub use timing::*;
 pub use types::*;
