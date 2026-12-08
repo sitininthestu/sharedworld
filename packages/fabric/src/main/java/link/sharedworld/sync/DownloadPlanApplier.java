@@ -104,6 +104,7 @@ final class DownloadPlanApplier {
     }
 
     void apply() throws IOException, InterruptedException {
+        DownloadPlanPaths.validate(this.plan, this.worldDirectory);
         int regionBundleFileCount = this.plan.regionBundleDownloads() == null ? 0 : Arrays.stream(this.plan.regionBundleDownloads()).mapToInt(download -> download.files().length).sum();
         List<DownloadedFile> downloadedFiles = new ArrayList<>(this.plan.downloads().length + (this.plan.nonRegionPackDownload() == null ? 0 : this.plan.nonRegionPackDownload().files().length) + regionBundleFileCount);
         long downloadStartedAt = System.nanoTime();
@@ -134,14 +135,14 @@ final class DownloadPlanApplier {
             extractedPackRoot = Files.createTempDirectory(this.worldStore.worldContainer(this.worldId), "pack-extract-");
             Map<String, String> extractedPackHashes = SharedWorldPack.extract(downloadedPack, extractedPackRoot);
             for (var file : this.plan.nonRegionPackDownload().files()) {
-                Path tempFile = extractedPackRoot.resolve(file.path().replace('/', java.io.File.separatorChar));
+                Path tempFile = WorldFilePaths.resolve(extractedPackRoot, file.path());
                 if (!Files.exists(tempFile)) {
                     throw new IOException("SharedWorld pack was missing extracted file " + file.path() + ".");
                 }
                 if (!file.hash().equals(extractedPackHashes.get(file.path()))) {
                     throw new IOException("SharedWorld extracted pack file hash mismatch for " + file.path() + ".");
                 }
-                downloadedFiles.add(new DownloadedFile(file.path(), this.worldDirectory.resolve(file.path().replace('/', java.io.File.separatorChar)), tempFile));
+                downloadedFiles.add(new DownloadedFile(file.path(), WorldFilePaths.resolve(this.worldDirectory, file.path()), tempFile));
             }
         }
 
@@ -181,7 +182,7 @@ final class DownloadPlanApplier {
                     DownloadPlanEntryDto download = this.plan.downloads()[downloadIndex];
                     int fileIndex = downloadIndex + this.entryIndexOffset;
                     futures.add(executor.submit(() -> {
-                        Path target = this.worldDirectory.resolve(download.path().replace('/', java.io.File.separatorChar));
+                        Path target = WorldFilePaths.resolve(this.worldDirectory, download.path());
                         if (target.getParent() != null) {
                             Files.createDirectories(target.getParent());
                         }
@@ -214,7 +215,7 @@ final class DownloadPlanApplier {
         }
         downloadedFiles.removeAll(localOnly);
         for (DownloadedFile downloadedFile : downloadedFiles) {
-            WorldSyncSupport.moveAtomically(downloadedFile.tempPath(), downloadedFile.targetPath());
+            WorldSyncSupport.moveAtomically(downloadedFile.tempPath(), WorldFilePaths.resolve(this.worldDirectory, downloadedFile.relativePath()));
         }
 
         Set<String> desiredPaths = new HashSet<>(List.of(this.plan.retainedPaths()));
@@ -435,14 +436,14 @@ final class DownloadPlanApplier {
                 Map<String, String> extractedBundleHashes = SharedWorldPack.extract(downloadedBundle, extractRoot);
                 List<DownloadedFile> files = new ArrayList<>(bundle.files().length);
                 for (var file : bundle.files()) {
-                    Path tempFile = extractRoot.resolve(file.path().replace('/', java.io.File.separatorChar));
+                    Path tempFile = WorldFilePaths.resolve(extractRoot, file.path());
                     if (!Files.exists(tempFile)) {
                         throw new IOException("SharedWorld region bundle was missing extracted file " + file.path() + ".");
                     }
                     if (!file.hash().equals(extractedBundleHashes.get(file.path()))) {
                         throw new IOException("SharedWorld extracted region bundle file hash mismatch for " + file.path() + ".");
                     }
-                    files.add(new DownloadedFile(file.path(), this.worldDirectory.resolve(file.path().replace('/', java.io.File.separatorChar)), tempFile));
+                    files.add(new DownloadedFile(file.path(), WorldFilePaths.resolve(this.worldDirectory, file.path()), tempFile));
                 }
                 return new DownloadedBundle(bundle, downloadedBundle, extractRoot, files);
             } catch (IOException | RuntimeException failure) {
@@ -596,3 +597,4 @@ final class DownloadPlanApplier {
     private record DownloadedBundle(DownloadPackPlanDto bundle, Path artifact, Path extractRoot, List<DownloadedFile> files) {
     }
 }
+
