@@ -8,11 +8,16 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.EOFException;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.CodingErrorAction;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.LinkOption;
+import java.nio.file.FileAlreadyExistsException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -28,6 +33,11 @@ public final class SharedWorldPack {
     private static final int MAGIC = 0x5357504B; // SWPK
     private static final int VERSION = FORMAT_VERSION;
     private static final int ALIGNMENT = 4096;
+    private static final int MAX_ENTRIES = 100_000;
+    private static final int MAX_METADATA_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_PATH_BYTES = 64 * 1024;
+    private static final int MAX_CONTENT_TYPE_BYTES = 4096;
+    private static final int MAX_HASH_BYTES = 1024;
 
     private SharedWorldPack() {
     }
@@ -165,15 +175,23 @@ public final class SharedWorldPack {
      */
     public static Map<String, String> extract(Path packFile, Path outputDirectory) throws IOException {
         List<PackEntryMetadata> entries = readMetadata(packFile);
+        // Check the entire destination set first; a later unsafe path must not leave
+        // earlier members behind. Extraction roots are private staging directories.
+        for (PackEntryMetadata entry : entries) {
+            Path target = WorldFilePaths.resolve(outputDirectory, entry.relativePath());
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new FileAlreadyExistsException(target.toString());
+            }
+        }
         Map<String, String> extractedHashes = new HashMap<>(entries.size());
         for (PackEntryMetadata entry : entries) {
-            Path target = outputDirectory.resolve(entry.relativePath().replace('/', java.io.File.separatorChar));
+            Path target = WorldFilePaths.resolve(outputDirectory, entry.relativePath());
             if (target.getParent() != null) {
                 Files.createDirectories(target.getParent());
             }
             MessageDigest digest = LocalWorldHasher.newSha256();
             try (SeekableByteChannel channel = Files.newByteChannel(packFile);
-                 var output = Files.newOutputStream(target)) {
+                 var output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
                 channel.position(entry.offset());
                 long remaining = entry.size();
                 byte[] buffer = new byte[16 * 1024];
@@ -199,6 +217,7 @@ public final class SharedWorldPack {
     }
 
     private static List<PackEntryMetadata> readMetadata(Path packFile) throws IOException {
+        long packSize = Files.size(packFile);
         try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(packFile)))) {
             int magic = input.readInt();
             int version = input.readInt();
@@ -206,22 +225,80 @@ public final class SharedWorldPack {
                 throw new IOException("SharedWorld pack header was invalid.");
             }
             int entryCount = input.readInt();
+            // Every header needs at least 28 bytes, even before its strings. Validate
+            // counts before allocating so attacker-controlled lengths cannot exhaust heap.
+            if (entryCount < 0 || entryCount > MAX_ENTRIES || entryCount > (packSize - 12L) / 28L) {
+                throw new IOException("SharedWorld pack entry count was invalid.");
+            }
+            MetadataReader metadata = new MetadataReader(input, packSize);
             List<PackEntryMetadata> entries = new ArrayList<>(entryCount);
             for (int i = 0; i < entryCount; i++) {
-                byte[] pathBytes = input.readNBytes(input.readInt());
-                long size = input.readLong();
-                byte[] contentTypeBytes = input.readNBytes(input.readInt());
-                byte[] hashBytes = input.readNBytes(input.readInt());
-                long offset = input.readLong();
+                String relativePath = metadata.readString(MAX_PATH_BYTES);
+                long size = metadata.readLong();
+                String contentType = metadata.readString(MAX_CONTENT_TYPE_BYTES);
+                String hash = metadata.readString(MAX_HASH_BYTES);
+                long offset = metadata.readLong();
                 entries.add(new PackEntryMetadata(
-                        new String(pathBytes, StandardCharsets.UTF_8),
+                        relativePath,
                         size,
-                        new String(contentTypeBytes, StandardCharsets.UTF_8),
-                        new String(hashBytes, StandardCharsets.UTF_8),
+                        contentType,
+                        hash,
                         offset
                 ));
             }
+            WorldFilePaths.validateDistinct(entries.stream().map(PackEntryMetadata::relativePath).toList());
+            long previousEnd = metadata.position;
+            for (PackEntryMetadata entry : entries.stream().sorted(Comparator.comparingLong(PackEntryMetadata::offset)).toList()) {
+                if (entry.size() < 0 || entry.offset() < previousEnd) {
+                    throw new IOException("SharedWorld pack entry ranges were invalid or overlapping.");
+                }
+                // Subtraction avoids an offset + size overflow passing the bounds check.
+                if (entry.offset() > packSize || entry.size() > packSize - entry.offset()) {
+                    throw new IOException("SharedWorld pack entry " + entry.relativePath() + " extends beyond the pack.");
+                }
+                previousEnd = entry.offset() + entry.size();
+            }
             return entries;
+        }
+    }
+
+    private static final class MetadataReader {
+        private final DataInputStream input;
+        private final long packSize;
+        private long position = 12L;
+
+        private MetadataReader(DataInputStream input, long packSize) {
+            this.input = input;
+            this.packSize = packSize;
+        }
+
+        private void reserve(int bytes) throws IOException {
+            if (bytes < 0 || bytes > Math.min(this.packSize, MAX_METADATA_BYTES) - this.position) {
+                throw new IOException("SharedWorld pack metadata was invalid or too large.");
+            }
+            this.position += bytes;
+        }
+
+        private long readLong() throws IOException {
+            reserve(Long.BYTES);
+            return this.input.readLong();
+        }
+
+        private String readString(int maxBytes) throws IOException {
+            reserve(Integer.BYTES);
+            int length = this.input.readInt();
+            if (length < 0 || length > maxBytes) {
+                throw new IOException("SharedWorld pack string length was invalid.");
+            }
+            reserve(length);
+            byte[] bytes = this.input.readNBytes(length);
+            if (bytes.length != length) {
+                throw new EOFException("SharedWorld pack metadata ended early.");
+            }
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
         }
     }
 
@@ -279,3 +356,4 @@ public final class SharedWorldPack {
     private record PackEntryMetadata(String relativePath, long size, String contentType, String hash, long offset) {
     }
 }
+

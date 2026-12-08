@@ -59,7 +59,7 @@ final class SharedWorldPackTest {
         Files.write(truncatedPack, Arrays.copyOf(packBytes, packBytes.length - 2));
 
         IOException error = assertThrows(IOException.class, () -> SharedWorldPack.extract(truncatedPack, this.tempDir.resolve("extract")));
-        assertEquals("SharedWorld pack ended early while extracting data/foo.txt.", error.getMessage());
+        assertEquals("SharedWorld pack entry data/foo.txt extends beyond the pack.", error.getMessage());
     }
 
     @Test
@@ -181,3 +181,4 @@ final class SharedWorldPackTest {
         );
     }
 }
+
