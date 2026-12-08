@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - run: cargo test --locked -p sw-contracts
       - run: cargo test --locked -p sw-db
-      - run: cargo test --locked -p sw-core --test compatibility
+      - run: cargo test --locked -p sw-core
       - run: cargo test --locked -p sw-http --lib
   loader-compile:
     runs-on: ubuntu-latest
@@ -53,5 +53,3 @@ jobs:
       - run: >-
           bash ./gradlew --no-daemon -p ${{ matrix.project }}
           -PsharedworldSkipDevHelperRuntime=true test
-          --tests 'link.sharedworld.compat.CompatibilityTest'
-          --tests 'link.sharedworld.sync.WorldSyncSecurityTest'

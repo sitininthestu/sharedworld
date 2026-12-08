@@ -63,6 +63,7 @@ public final class SharedWorldApiClient {
     private final Gson gson;
     private final SessionIdentityProvider sessionIdentityProvider;
     private final ProfileCertificateProvider certificateProvider;
+    private final CompatibilityProvider compatibilityProvider;
     private SessionPersistence sessionPersistence;
     private SessionTokenDto cachedSession;
     private boolean cachedSessionIsDev;
@@ -111,10 +112,21 @@ public final class SharedWorldApiClient {
             SessionIdentityProvider sessionIdentityProvider,
             ProfileCertificateProvider certificateProvider
     ) {
+        this(baseUrl, httpClient, sessionIdentityProvider, certificateProvider, link.sharedworld.compat.LocalCompatibility::capture);
+    }
+
+    public SharedWorldApiClient(
+            String baseUrl,
+            HttpClient httpClient,
+            SessionIdentityProvider sessionIdentityProvider,
+            ProfileCertificateProvider certificateProvider,
+            CompatibilityProvider compatibilityProvider
+    ) {
         this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl");
         this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
         this.sessionIdentityProvider = Objects.requireNonNull(sessionIdentityProvider, "sessionIdentityProvider");
         this.certificateProvider = Objects.requireNonNull(certificateProvider, "certificateProvider");
+        this.compatibilityProvider = Objects.requireNonNull(compatibilityProvider, "compatibilityProvider");
         this.gson = new Gson();
     }
 
@@ -171,7 +183,7 @@ public final class SharedWorldApiClient {
         body.put("customIconPngBase64", blankToNull(customIconPngBase64));
         body.put("importSource", importSource);
         body.put("storageLinkSessionId", storageLinkSessionId);
-        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
+        body.put("compatibility", this.compatibilityProvider.capture());
         if (useLinkedStorageAccount) {
             body.put("useLinkedStorageAccount", true);
             if (linkedStorageProvider != null && !linkedStorageProvider.isBlank()) {
@@ -301,7 +313,7 @@ public final class SharedWorldApiClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("waiterSessionId", waiterSessionId);
         body.put("acknowledgeUncleanShutdown", acknowledgeUncleanShutdown);
-        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
+        body.put("compatibility", this.compatibilityProvider.capture());
         return request("POST", "/worlds/" + worldId + "/session/enter-compatible", body, EnterSessionResponseDto.class, true);
     }
 
@@ -388,7 +400,7 @@ public final class SharedWorldApiClient {
 
     public ObserveWaitingResponseDto observeWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
         return request("POST", "/worlds/" + worldId + "/session/waiting/observe-compatible",
-                Map.of("waiterSessionId", waiterSessionId, "compatibility", link.sharedworld.compat.LocalCompatibility.capture()), ObserveWaitingResponseDto.class, true);
+                Map.of("waiterSessionId", waiterSessionId, "compatibility", this.compatibilityProvider.capture()), ObserveWaitingResponseDto.class, true);
     }
 
     public WorldRuntimeStatusDto cancelWaiting(String worldId, String waiterSessionId) throws IOException, InterruptedException {
@@ -439,7 +451,7 @@ public final class SharedWorldApiClient {
             body.put("minecraftVersion", minecraftVersion);
         }
         body.put("hostMods", link.sharedworld.platform.SharedWorldPlatform.get().gameplayMods());
-        body.put("compatibility", link.sharedworld.compat.LocalCompatibility.capture());
+        body.put("compatibility", this.compatibilityProvider.capture());
         body.put("files", files);
         body.put("packs", packs);
         return request(
@@ -1588,6 +1600,11 @@ public final class SharedWorldApiClient {
     @FunctionalInterface
     public interface SessionIdentityProvider {
         SessionIdentity currentIdentity() throws IOException;
+    }
+
+    @FunctionalInterface
+    public interface CompatibilityProvider {
+        link.sharedworld.compat.CompatibilityProfile capture() throws IOException;
     }
 
     /**
