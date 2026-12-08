@@ -47,14 +47,16 @@ impl CompatibilityProfile {
     /// Bounded human-readable differences; never include config contents or hashes.
     pub fn differences(&self, actual: &Self) -> Vec<String> {
         let mut reasons = Vec::new();
-        if self.minecraft_version != actual.minecraft_version { reasons.push("Minecraft version differs".into()); }
-        if self.loader != actual.loader { reasons.push("mod loader differs".into()); }
-        if self.loader_version != actual.loader_version { reasons.push("mod loader version differs".into()); }
+        if self.minecraft_version != actual.minecraft_version { reasons.push(format!("Minecraft: requires {}; found {}", self.minecraft_version, actual.minecraft_version)); }
+        if self.loader != actual.loader { reasons.push(format!("loader: requires {}; found {}", self.loader, actual.loader)); }
+        if self.loader_version != actual.loader_version { reasons.push(format!("loader version: requires {}; found {}", self.loader_version, actual.loader_version)); }
         for (kind, expected, offered) in [("mod", &self.mods, &actual.mods), ("config", &self.config_hashes, &actual.config_hashes)] {
             for (key, value) in expected {
                 if reasons.len() >= 12 { break; }
                 match offered.get(key) {
+                    None if kind == "mod" => reasons.push(format!("missing mod: {key} (requires {value})")),
                     None => reasons.push(format!("missing {kind}: {key}")),
+                    Some(found) if found != value && kind == "mod" => reasons.push(format!("different mod: {key} (requires {value}; found {found})")),
                     Some(found) if found != value => reasons.push(format!("different {kind}: {key}")),
                     _ => {},
                 }
@@ -112,7 +114,7 @@ mod tests {
         let mut changed = expected.clone();
         changed.mods.insert("example".into(), "2.0".into());
         changed.config_hashes.clear();
-        assert_eq!(expected.differences(&changed), ["different mod: example", "missing config: example.toml"]);
+        assert_eq!(expected.differences(&changed), ["different mod: example (requires 1.0; found 2.0)", "missing config: example.toml"]);
         for i in 0..100 { changed.mods.insert(format!("extra{i}"), "1".into()); }
         assert_eq!(expected.differences(&changed).len(), 12);
     }

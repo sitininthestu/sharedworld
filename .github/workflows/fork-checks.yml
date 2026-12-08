@@ -31,6 +31,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/server/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('packages/server/Cargo.lock') }}
       - run: cargo test --locked -p sw-contracts
       - run: cargo test --locked -p sw-db
       - run: cargo test --locked -p sw-core
@@ -50,6 +57,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            packages/fabric/**/*.gradle
+            packages/fabric/buckets.json
       - run: >-
           bash ./gradlew --no-daemon -p ${{ matrix.project }}
           -PsharedworldSkipDevHelperRuntime=true test
+      - name: Print test failures
+        if: failure()
+        run: python3 scripts/print-java-test-failures.py '${{ matrix.project }}'
