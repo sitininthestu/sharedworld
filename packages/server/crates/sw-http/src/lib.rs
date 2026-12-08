@@ -6,6 +6,7 @@ pub mod auth;
 pub mod body;
 pub mod bootstrap;
 pub mod error;
+#[cfg(unix)]
 pub mod ipc_server;
 pub mod metrics;
 pub mod routes;
