@@ -31,6 +31,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/worlds/{worldId}/snapshots/{snapshotId}", delete(delete_snapshot))
         .route("/worlds/{worldId}/uploads/prepare", post(prepare_uploads))
         .route("/worlds/{worldId}/uploads/finalize-snapshot", post(finalize_snapshot))
+        .route("/worlds/{worldId}/uploads/finalize-compatible-snapshot", post(finalize_compatible_snapshot))
         .route("/worlds/{worldId}/downloads/plan", get(download_plan_legacy).post(download_plan))
         .route("/worlds/{worldId}/uploads/blob-session", post(blob_session))
         .route("/worlds/{worldId}/uploads/blob-commit", post(blob_commit))
@@ -95,6 +96,14 @@ async fn finalize_snapshot(
 ) -> ApiResult<Response> {
     let w = param(&p, "worldId")?;
     Ok(ok_json(&snapshots::finalize_snapshot(&s.svc(), &ctx, &w, &req, time::now()).await?))
+}
+
+async fn finalize_compatible_snapshot(
+    State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    JsonBody(req): JsonBody<CompatibleFinalizeSnapshotRequest>,
+) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&snapshots::finalize_compatible_snapshot(&s.svc(), &ctx, &w, &req, time::now()).await?))
 }
 
 /// Legacy 0.3.0 shape: local state rides in `x-sharedworld-*` headers.

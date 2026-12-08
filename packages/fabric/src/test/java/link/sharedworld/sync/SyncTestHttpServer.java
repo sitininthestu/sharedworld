@@ -56,7 +56,9 @@ final class SyncTestHttpServer implements AutoCloseable {
         return new SharedWorldApiClient(
                 baseUrl(),
                 HttpClient.newHttpClient(),
-                () -> new SharedWorldApiClient.SessionIdentity(HOST_UUID, "HostA", "dev:" + DEV_AUTH_SECRET)
+                () -> new SharedWorldApiClient.SessionIdentity(HOST_UUID, "HostA", "dev:" + DEV_AUTH_SECRET),
+                java.util.Optional::empty,
+                () -> new link.sharedworld.compat.CompatibilityProfile(1, "test-minecraft", "fabric", "test-loader", Map.of(), Map.of())
         );
     }
 
@@ -165,7 +167,7 @@ final class SyncTestHttpServer implements AutoCloseable {
                 writeJson(exchange, 200, this.uploadPlan);
                 return;
             }
-            if (path.endsWith("/uploads/finalize-snapshot")) {
+            if (path.endsWith("/uploads/finalize-compatible-snapshot")) {
                 this.lastFinalizeSnapshotBody = readBody(exchange);
                 if (this.finalizeError != null) {
                     writeJson(exchange, this.finalizeError.status(), this.finalizeError);

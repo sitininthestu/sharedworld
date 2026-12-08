@@ -67,4 +67,20 @@ public final class ForgePlatform implements SharedWorldPlatform {
     }
 
     private static final Set<String> IGNORED_MOD_IDS = Set.of("minecraft", "forge");
+
+    @Override
+    public String loaderId() { return "forge"; }
+
+    @Override
+    public String loaderVersion() { return modVersion("forge").orElseThrow(); }
+
+    @Override
+    public java.util.Map<String, String> compatibilityMods() {
+        if (ModList.get() == null) throw new IllegalStateException("Forge has not finished loading mods.");
+        var versions = new java.util.TreeMap<String, String>();
+        ModList.get().getMods().stream()
+                .filter(info -> !IGNORED_MOD_IDS.contains(info.getModId()))
+                .forEach(info -> versions.put(info.getModId(), info.getVersion().toString()));
+        return java.util.Collections.unmodifiableMap(versions);
+    }
 }

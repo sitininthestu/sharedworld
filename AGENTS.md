@@ -47,3 +47,10 @@ are available. Report any blocked checks explicitly; JDK-only tests do not prove
 that a complete mod jar builds or that multiplayer works.
 
 See `docs/fork-development.md` for milestones, decisions and remaining work.
+
+Strict compatibility uses separate `/compatible` creation and compatible session,
+observe and finalize routes. Do not add a fallback to legacy routes. A protected
+world's profile is immutable; adopting an unprofiled world requires an explicit
+migration design, not first-join trust. Run `scripts/test-compatibility.ps1` for
+the dependency-free profile/config checks. CI runs Rust authority tests and loader
+compilation; do not describe pending checks as passing.

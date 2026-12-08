@@ -268,9 +268,43 @@ tasks.named("test").configure {
     doFirst { testTmpDir.mkdirs() }
     systemProperty "java.io.tmpdir", testTmpDir.absolutePath
     systemProperty "sharedworld.test.hugeDelta", System.getProperty("sharedworld.test.hugeDelta", "false")
+    doFirst {
+        // ModDev's merged/remapped development runtime retains Forge's original
+        // signing metadata after changing its classes. A plain JUnit JVM verifies
+        // those stale digests while discovering Minecraft-dependent tests. Make a
+        // local TEST-ONLY copy of that transformed runtime; never alter downloaded
+        // dependencies, normal Forge launches, JVM verification policy or ship jars.
+        classpath = files(classpath.files.collect { File entry ->
+            if (!entry.isFile() || !entry.name.endsWith(".jar")) return entry
+            File replacement = null
+            new java.util.zip.ZipFile(entry).withCloseable { zip ->
+                if (zip.getEntry("net/minecraftforge/client/extensions/IForgeMinecraft.class") != null) {
+                    logger.lifecycle("Forge test runtime containing IForgeMinecraft: ${entry.name}")
+                }
+                if (zip.getEntry("net/minecraft/client/Minecraft.class") == null
+                        || zip.getEntry("net/minecraftforge/client/extensions/IForgeMinecraft.class") == null) return
+                def pathHash = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(entry.absolutePath.getBytes("UTF-8")).encodeHex().toString().take(16)
+                replacement = layout.buildDirectory.file("headless-forge-runtime/${pathHash}-${entry.name}").get().asFile
+                replacement.parentFile.mkdirs()
+                new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(replacement))).withCloseable { output ->
+                    zip.entries().each { member ->
+                        String name = member.name.toUpperCase(java.util.Locale.ROOT)
+                        if (name ==~ /META-INF\/[^\/]+\.(SF|RSA|DSA|EC)/ || name.startsWith("META-INF/SIG-")) return
+                        output.putNextEntry(new java.util.zip.ZipEntry(member.name))
+                        if (!member.directory) zip.getInputStream(member).withCloseable { input -> input.transferTo(output) }
+                        output.closeEntry()
+                    }
+                }
+                logger.lifecycle("Prepared headless test copy of transformed Forge runtime: ${entry.name}")
+            }
+            replacement ?: entry
+        })
+    }
 }
 
 java {
     sourceCompatibility = JavaVersion.toVersion(bucketJavaRelease)
     targetCompatibility = JavaVersion.toVersion(bucketJavaRelease)
 }
+

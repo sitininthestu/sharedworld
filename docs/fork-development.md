@@ -1,6 +1,14 @@
 # SharedWorld fork development
 
-## Current milestone: safe download boundaries
+## Milestones in progress
+
+The download-boundary security milestone is in the first draft PR. Strict
+modpack compatibility now has client adapters, immutable database baselines,
+server entry/promotion/upload guards and regression checks in a subsequent draft.
+See [the compatibility contract](compatibility.md) for routes, policy limits and
+rollout requirements. Solo ownership and host selection remain subsequent work.
+
+## Safe download boundaries
 
 The first implementation hardens the existing shared sync code, which is compiled
 by Fabric, Forge and NeoForge. Hosting behavior and the backend protocol have not
