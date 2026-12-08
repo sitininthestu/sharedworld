@@ -52,6 +52,8 @@ pub struct MembershipCache {
 
 pub trait CoordinatorStore: Send {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+    fn get_solo_protocol(&self) -> bool { false }
+    fn set_solo_protocol(&mut self, _enabled: bool) {}
     fn get_runtime(&self) -> Option<WorldRuntimeRecord>;
     fn put_runtime(&mut self, runtime: &WorldRuntimeRecord);
     fn delete_runtime(&mut self);
@@ -138,6 +140,8 @@ impl CoordinatorStore for KvStore {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
+    fn get_solo_protocol(&self) -> bool { self.read("soloProtocol").unwrap_or(false) }
+    fn set_solo_protocol(&mut self, enabled: bool) { self.write("soloProtocol", &enabled); }
     fn get_runtime(&self) -> Option<WorldRuntimeRecord> {
         self.read("runtime")
     }
@@ -273,4 +277,19 @@ pub trait CoordinatorEffects: Send + Sync {
     /// Last keepalive seen on the host's socket. `Err` = probe failed
     /// (callers skip expiry; never forfeit a possibly healthy host).
     async fn probe_host_reachability(&self, host_uuid: &str) -> Result<Option<Instant>, crate::HttpError>;
+}
+
+#[cfg(test)]
+mod solo_protocol_tests {
+    use super::*;
+
+    #[test]
+    fn solo_protocol_survives_store_reload() {
+        let mut store = KvStore::default();
+        assert!(!store.get_solo_protocol());
+        store.set_solo_protocol(true);
+        let rows: Vec<_> = store.rows().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let restored = KvStore::from_rows(rows);
+        assert!(restored.get_solo_protocol());
+    }
 }

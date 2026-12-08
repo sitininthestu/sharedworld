@@ -61,9 +61,9 @@ final class SoloHostingManagerTest {
                     public void save(SharedWorldHostingManager.HostRecoveryRecord record) { recovery.set(record); }
                     public void clear() { recovery.set(null); }
                 }, HostingEvents.NONE, Runnable::run, Runnable::run);
-        set(manager, "world", new Gson().fromJson("{\"id\":\"world-1\",\"name\":\"Solo\",\"ownerUuid\":\"creator\"}",
+        set(manager, "world", new Gson().fromJson("{\"id\":\"world-1\",\"name\":\"Solo\",\"ownerUuid\":\"11111111-1111-1111-1111-111111111111\"}",
                 SharedWorldModels.WorldSummaryDto.class));
-        set(manager, "hostPlayerUuid", "invited-member");
+        set(manager, "hostPlayerUuid", "22222222-2222-2222-2222-222222222222");
         set(manager, "runtimeEpoch", 7L);
         set(manager, "hostToken", "token-7");
         set(manager, "startupAttemptId", 7L);

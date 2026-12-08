@@ -218,11 +218,15 @@ impl WorldCoordinator {
         store: Box<dyn CoordinatorStore>,
         effects: Arc<dyn CoordinatorEffects>,
     ) -> Self {
-        Self { world_id: world_id.into(), store, effects, solo_protocol: false,
+        let solo_protocol = store.get_solo_protocol();
+        Self { world_id: world_id.into(), store, effects, solo_protocol,
             solo_negotiation_key: Vec::new(), solo_negotiation_id: None, solo_publication_epoch: None }
     }
 
-    pub fn set_solo_protocol(&mut self, enabled: bool) { self.solo_protocol = enabled; }
+    pub fn set_solo_protocol(&mut self, enabled: bool) {
+        self.solo_protocol = enabled;
+        self.store.set_solo_protocol(enabled);
+    }
 
     fn preferred_candidate(&self, waiters: &[RuntimeCandidate], members: &[RuntimeMembership]) -> Option<RuntimeCandidate> {
         if !self.solo_protocol { return choose_preferred_candidate(waiters, members); }

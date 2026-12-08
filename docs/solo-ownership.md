@@ -56,7 +56,9 @@ least one pending member when a new target is advertised. The client uses an
 8-second local permit and ignores callbacks from previous hosting attempts.
 An unchanged, already-authorized target can continue to renew its lease.
 
-Unpublished permits are deliberately ephemeral; a backend restart discards them.
+The coordinator persists solo mode so restart/alarm recovery cannot restore the
+legacy creator-priority tie-break. Unpublished permits are deliberately ephemeral;
+a backend restart discards them.
 The client polls private ownership every two seconds even with a realtime socket.
 After ten seconds without a successful heartbeat it enters the existing forced
 exit/recovery flow and preserves its local working copy. Publication rejection
