@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod compatibility;
+pub mod solo;
 pub mod members;
 pub mod runtime_access;
 pub mod session;

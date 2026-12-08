@@ -8,7 +8,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use sw_contracts::*;
-use sw_core::service::{session, worlds};
+use sw_core::service::{session, solo, worlds};
 use sw_core::time;
 
 use super::param;
@@ -21,11 +21,15 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/worlds/{worldId}/session/enter", post(enter))
         .route("/worlds/{worldId}/session/enter-compatible", post(enter_compatible))
+        .route("/worlds/{worldId}/session/enter-solo", post(enter_solo))
         .route("/worlds/{worldId}/runtime", get(runtime_status))
         .route("/worlds/{worldId}/session/waiting/observe", post(observe))
         .route("/worlds/{worldId}/session/waiting/observe-compatible", post(observe_compatible))
+        .route("/worlds/{worldId}/session/waiting/observe-solo", post(observe_solo))
         .route("/worlds/{worldId}/session/waiting/cancel", post(cancel))
         .route("/worlds/{worldId}/heartbeat", post(heartbeat))
+        .route("/worlds/{worldId}/heartbeat-solo", post(heartbeat_solo))
+        .route("/worlds/{worldId}/publication/consent", post(consent_publication))
         .route("/worlds/{worldId}/host-gamerules", post(host_gamerules))
         .route("/worlds/{worldId}/host-startup-progress", post(startup_progress))
         .route("/worlds/{worldId}/presence", post(presence))
@@ -36,6 +40,28 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 type P = Path<HashMap<String, String>>;
+
+async fn enter_solo(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    CompatibilityBody(req): CompatibilityBody<SoloEnterSessionRequest>) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&session::enter_solo_session(&s.svc(), &ctx, &w, &req, time::now()).await?))
+}
+async fn observe_solo(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    CompatibilityBody(req): CompatibilityBody<SoloObserveWaitingRequest>) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&session::observe_solo_waiting(&s.svc(), &ctx, &w, &req, time::now()).await?))
+}
+async fn heartbeat_solo(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    CompatibilityBody(req): CompatibilityBody<SoloHeartbeatRequest>) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    Ok(ok_json(&solo::heartbeat(&s.svc(), &ctx, &w, &req, time::now()).await?))
+}
+async fn consent_publication(State(s): State<Arc<AppState>>, Auth(ctx): Auth, p: P,
+    CompatibilityBody(req): CompatibilityBody<SoloPublicationRequest>) -> ApiResult<Response> {
+    let w = param(&p, "worldId")?;
+    solo::consent_publication(&s.svc(), &ctx, &w, &req, time::now()).await?;
+    Ok(ok_json(&serde_json::json!({"accepted":true})))
+}
 
 async fn enter(
     State(s): State<Arc<AppState>>,

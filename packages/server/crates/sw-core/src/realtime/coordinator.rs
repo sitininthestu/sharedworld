@@ -116,6 +116,10 @@ pub struct WorldCoordinator {
     world_id: String,
     store: Box<dyn CoordinatorStore>,
     effects: Arc<dyn CoordinatorEffects>,
+    solo_protocol: bool,
+    solo_negotiation_key: Vec<String>,
+    solo_negotiation_id: Option<String>,
+    solo_publication_epoch: Option<(i64, Instant)>,
 }
 
 enum Immediate {
@@ -214,7 +218,68 @@ impl WorldCoordinator {
         store: Box<dyn CoordinatorStore>,
         effects: Arc<dyn CoordinatorEffects>,
     ) -> Self {
-        Self { world_id: world_id.into(), store, effects }
+        Self { world_id: world_id.into(), store, effects, solo_protocol: false,
+            solo_negotiation_key: Vec::new(), solo_negotiation_id: None, solo_publication_epoch: None }
+    }
+
+    pub fn set_solo_protocol(&mut self, enabled: bool) { self.solo_protocol = enabled; }
+
+    fn preferred_candidate(&self, waiters: &[RuntimeCandidate], members: &[RuntimeMembership]) -> Option<RuntimeCandidate> {
+        if !self.solo_protocol { return choose_preferred_candidate(waiters, members); }
+        // Creator status and membership age are not hosting privileges in v2.
+        waiters.iter().filter(|w| members.iter().any(|m| m.player_uuid == w.player_uuid && m.deleted_at.is_none()))
+            .min_by(|a, b| a.player_uuid.cmp(&b.player_uuid)).cloned()
+    }
+
+    pub async fn solo_negotiation(&mut self, now: Instant) -> HttpResult<sw_contracts::SoloNegotiation> {
+        self.expire_waiters(now);
+        let runtime = self.store.get_runtime();
+        let epoch = runtime.as_ref().map(|r| r.runtime_epoch).unwrap_or(0);
+        let members = self.effects.list_memberships(&self.world_id).await?;
+        let waiters = self.electable_waiters(now);
+        let mut joiners: Vec<RoomPlayer> = waiters.iter()
+            .filter(|w| runtime.as_ref().and_then(|r| r.host_uuid.as_deref()) != Some(w.player_uuid.as_str()))
+            .filter_map(|w| members.iter().find(|m| m.player_uuid == w.player_uuid && m.deleted_at.is_none())
+                .map(|m| RoomPlayer { player_uuid: m.player_uuid.clone(), player_name: m.player_name.clone() }))
+            .collect();
+        joiners.sort_by(|a, b| a.player_uuid.cmp(&b.player_uuid));
+        joiners.dedup_by(|a, b| a.player_uuid == b.player_uuid);
+        joiners.truncate(64);
+        let mut key = vec![epoch.to_string()];
+        key.extend(joiners.iter().map(|p| format!("{}:{}", p.player_uuid,
+            waiters.iter().find(|w| w.player_uuid == p.player_uuid).map(|w| w.waiter_session_id.as_str()).unwrap_or(""))));
+        if key != self.solo_negotiation_key {
+            self.solo_negotiation_key = key;
+            self.solo_negotiation_id = if joiners.is_empty() { None } else { Some(random_id("neg")) };
+        }
+        Ok(sw_contracts::SoloNegotiation { runtime_epoch: epoch, negotiation_id: self.solo_negotiation_id.clone(), joiners })
+    }
+
+    pub async fn consent_solo_publication(&mut self, actor: &SessionActor, authority: &HostAuthorityArgs,
+        negotiation_id: &str, now: Instant) -> HttpResult<()> {
+        self.require_session_access(actor, false)?;
+        let runtime = self.require_authorized_runtime(actor, authority.runtime_epoch, authority.host_token.as_deref(),
+            &[WorldRuntimePhase::HostLive], now).await?;
+        let negotiation = self.solo_negotiation(now).await?;
+        if negotiation.joiners.is_empty() || negotiation.negotiation_id.as_deref() != Some(negotiation_id) {
+            return Err(HttpError::new(409, "stale_host_negotiation", "That join request is no longer current."));
+        }
+        self.solo_publication_epoch = Some((runtime.runtime_epoch, now + chrono::Duration::seconds(10)));
+        Ok(())
+    }
+
+    pub async fn heartbeat_solo(&mut self, actor: &SessionActor, request: &HeartbeatArgs,
+        world_ready: bool, now: Instant) -> HttpResult<WorldRuntimeStatus> {
+        self.require_session_access(actor, false)?;
+        let runtime = self.require_authorized_runtime(actor, request.runtime_epoch, request.host_token.as_deref(),
+            &[WorldRuntimePhase::HostStarting, WorldRuntimePhase::HostLive, WorldRuntimePhase::HostFinalizing], now).await?;
+        if let Some(target) = request.join_target.as_deref().filter(|s| !s.trim().is_empty()) {
+            if !world_ready || (runtime.join_target.as_deref() != Some(target)
+                && !self.solo_publication_epoch.as_ref().is_some_and(|(epoch, deadline)| *epoch == runtime.runtime_epoch && deadline > &now)) {
+                return Err(HttpError::new(409, "publication_consent_required", "Select and confirm a host before sharing this world."));
+            }
+        }
+        self.heartbeat_inner(actor, request, world_ready, now).await
     }
 
     pub fn world_id(&self) -> &str {
@@ -486,6 +551,11 @@ impl WorldCoordinator {
         request: &HeartbeatArgs,
         now: Instant,
     ) -> HttpResult<WorldRuntimeStatus> {
+        self.heartbeat_inner(actor, request, false, now).await
+    }
+
+    async fn heartbeat_inner(&mut self, actor: &SessionActor, request: &HeartbeatArgs,
+        solo_ready: bool, now: Instant) -> HttpResult<WorldRuntimeStatus> {
         self.require_session_access(actor, false)?;
         if request.runtime_epoch.is_none_or(|e| e < 0) || request.host_token.is_none() {
             return Err(host_not_active_error(None));
@@ -518,7 +588,9 @@ impl WorldCoordinator {
         if !matches!(runtime.phase, WorldRuntimePhase::HostStarting | WorldRuntimePhase::HostLive) {
             return Err(host_not_active_error(None));
         }
-        let mut updated = refresh_live_runtime(&runtime, request.join_target.as_deref(), now);
+        let mut updated = if solo_ready && runtime.phase == WorldRuntimePhase::HostStarting {
+            move_to_live(&runtime, request.join_target.as_deref(), now)
+        } else { refresh_live_runtime(&runtime, request.join_target.as_deref(), now) };
         if let Some(v) = request.minecraft_version.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
             updated.host_minecraft_version = Some(v.to_string());
         }
@@ -1073,7 +1145,7 @@ impl WorldCoordinator {
             .into_iter()
             .map(|w| RuntimeCandidate { player_uuid: w.player_uuid, player_name: w.player_name })
             .collect();
-        let candidate = choose_preferred_candidate(&electable, &memberships);
+        let candidate = self.preferred_candidate(&electable, &memberships);
         let mut before = self.store.get_runtime();
         if let Some(b) = &before {
             if matches!(b.phase, WorldRuntimePhase::HostStarting | WorldRuntimePhase::HostLive)
@@ -1366,7 +1438,7 @@ impl WorldCoordinator {
             .into_iter()
             .map(|w| RuntimeCandidate { player_uuid: w.player_uuid, player_name: w.player_name })
             .collect();
-        let candidate = choose_preferred_candidate(&electable, &memberships);
+        let candidate = self.preferred_candidate(&electable, &memberships);
         let warning = self.store.get_warning();
         let status =
             to_runtime_status(&self.world_id, runtime.as_ref(), candidate.as_ref(), warning.as_ref());

@@ -462,6 +462,22 @@ impl Repository {
         custom_icon_storage_key: Option<String>,
         compatibility_json: Option<String>,
     ) -> Result<WorldDetails, DbError> {
+        self.create_world_with_protocol(actor, name, slug, storage, motd, custom_icon_storage_key, compatibility_json, 1).await
+    }
+
+    pub async fn world_hosting_protocol(&self, world_id: &str) -> Result<i64, DbError> {
+        let w = world_id.to_string();
+        self.db.read(move |c| {
+            c.query_one("worlds.hosting_protocol", "SELECT hosting_protocol FROM worlds WHERE id = ? AND deleted_at IS NULL",
+                params![w], |r| r.get::<_, i64>(0))?.ok_or_else(|| DbError::other("World not found."))
+        }).await
+    }
+
+    pub async fn create_world_with_protocol(
+        &self, actor: &Actor, name: &str, slug: &str, storage: WorldStorageBinding,
+        motd: Option<String>, custom_icon_storage_key: Option<String>, compatibility_json: Option<String>,
+        hosting_protocol: i64,
+    ) -> Result<WorldDetails, DbError> {
         let id = new_id("world");
         let now = time::now_iso();
         let unique_slug = format!("{slug}-{}", &id[id.len().saturating_sub(8)..]);
@@ -473,8 +489,8 @@ impl Repository {
             .write(move |c| {
                 c.execute(
                     "worlds.insert",
-                    "INSERT INTO worlds (id, slug, name, motd, custom_icon_storage_key, owner_uuid, storage_provider, storage_account_id, created_at, deleted_at, compatibility_json)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+                    "INSERT INTO worlds (id, slug, name, motd, custom_icon_storage_key, owner_uuid, storage_provider, storage_account_id, created_at, deleted_at, compatibility_json, hosting_protocol)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
                     params![
                         id2,
                         unique_slug,
@@ -485,7 +501,8 @@ impl Repository {
                         storage.provider.as_str(),
                         storage.storage_account_id,
                         now,
-                        compatibility_json
+                        compatibility_json,
+                        hosting_protocol
                     ],
                 )?;
                 c.execute(

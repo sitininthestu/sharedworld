@@ -67,19 +67,27 @@ pub async fn create_world(
     request: &CreateWorldRequest,
     now: Instant,
 ) -> HttpResult<CreateWorldResult> {
-    create_world_checked(svc, ctx, request, None, now).await
+    create_world_checked(svc, ctx, request, None, 1, now).await
 }
 
 pub async fn create_compatible_world(
     svc: &Svc, ctx: &RequestContext, request: &sw_contracts::CompatibleCreateWorldRequest, now: Instant,
 ) -> HttpResult<CreateWorldResult> {
     super::compatibility::validate(&request.compatibility)?;
-    create_world_checked(svc, ctx, &request.world, Some(&request.compatibility), now).await
+    create_world_checked(svc, ctx, &request.world, Some(&request.compatibility), 1, now).await
+}
+
+pub async fn create_solo_world(
+    svc: &Svc, ctx: &RequestContext, request: &sw_contracts::SoloCreateWorldRequest, now: Instant,
+) -> HttpResult<CreateWorldResult> {
+    super::solo::require_v2(request.hosting_protocol)?;
+    super::compatibility::validate(&request.compatible.compatibility)?;
+    create_world_checked(svc, ctx, &request.compatible.world, Some(&request.compatible.compatibility), 2, now).await
 }
 
 async fn create_world_checked(
     svc: &Svc, ctx: &RequestContext, request: &CreateWorldRequest,
-    compatibility: Option<&sw_contracts::CompatibilityProfile>, now: Instant,
+    compatibility: Option<&sw_contracts::CompatibilityProfile>, hosting_protocol: i64, now: Instant,
 ) -> HttpResult<CreateWorldResult> {
     let compatibility_json = compatibility.map(serde_json::to_string).transpose()
         .map_err(|_| HttpError::new(400, "invalid_compatibility_profile", "Could not encode the modpack profile."))?;
@@ -135,7 +143,7 @@ async fn create_world_checked(
     let motd = normalize_motd(request.motd_line1.as_deref(), request.motd_line2.as_deref())?;
     let world = svc
         .repository
-        .create_world_with_compatibility(&ctx.actor(), &name, &slugify(&name), binding.clone(), motd, None, compatibility_json)
+        .create_world_with_protocol(&ctx.actor(), &name, &slugify(&name), binding.clone(), motd, None, compatibility_json, hosting_protocol)
         .await?;
     if let Some(icon) = request.custom_icon_png_base64.as_deref().filter(|s| !s.is_empty()) {
         let icon_binding = WorldStorageBinding {

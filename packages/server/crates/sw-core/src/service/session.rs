@@ -18,19 +18,26 @@ pub async fn enter_session(
     request: &EnterSessionRequest,
     now: Instant,
 ) -> HttpResult<EnterSessionResponse> {
-    enter_session_checked(svc, ctx, world_id, request, None, now).await
+    enter_session_checked(svc, ctx, world_id, request, None, 1, now).await
 }
 
 pub async fn enter_compatible_session(
     svc: &ServiceContext, ctx: &RequestContext, world_id: &str,
     request: &CompatibleEnterSessionRequest, now: Instant,
 ) -> HttpResult<EnterSessionResponse> {
-    enter_session_checked(svc, ctx, world_id, &request.session, Some(&request.compatibility), now).await
+    enter_session_checked(svc, ctx, world_id, &request.session, Some(&request.compatibility), 1, now).await
+}
+
+pub async fn enter_solo_session(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &SoloEnterSessionRequest, now: Instant,
+) -> HttpResult<EnterSessionResponse> {
+    super::solo::require_v2(request.hosting_protocol)?;
+    enter_session_checked(svc, ctx, world_id, &request.compatible.session, Some(&request.compatible.compatibility), 2, now).await
 }
 
 async fn enter_session_checked(
     svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &EnterSessionRequest,
-    compatibility: Option<&CompatibilityProfile>, now: Instant,
+    compatibility: Option<&CompatibilityProfile>, protocol: i64, now: Instant,
 ) -> HttpResult<EnterSessionResponse> {
     let actor = session_actor_of(svc, ctx, world_id).await?;
     // Access verdicts first; without touching coordinator state.
@@ -43,6 +50,7 @@ async fn enter_session_checked(
     }
     let world = get_world(svc, ctx, world_id, now).await?;
     super::compatibility::require_match(svc, world_id, compatibility).await?;
+    super::solo::require_world_protocol(svc, world_id, protocol).await?;
     // 0.3.2+ clients never read the manifest body here.
     let latest_manifest = if ctx.client_at_least(0, 3, 2) {
         None
@@ -55,7 +63,7 @@ async fn enter_session_checked(
         .realtime
         .registry
         .call(world_id, move |c| {
-            Box::pin(async move { c.enter_session(&actor, waiter.as_deref(), ack, now).await })
+            Box::pin(async move { c.set_solo_protocol(protocol == 2); c.enter_session(&actor, waiter.as_deref(), ack, now).await })
         })
         .await?;
     // Only a player about to host runs the environment check.
@@ -85,29 +93,37 @@ pub async fn observe_waiting(
     request: &ObserveWaitingRequest,
     now: Instant,
 ) -> HttpResult<ObserveWaitingResponse> {
-    observe_waiting_checked(svc, ctx, world_id, request, None, now).await
+    observe_waiting_checked(svc, ctx, world_id, request, None, 1, now).await
 }
 
 pub async fn observe_compatible_waiting(
     svc: &ServiceContext, ctx: &RequestContext, world_id: &str,
     request: &CompatibleObserveWaitingRequest, now: Instant,
 ) -> HttpResult<ObserveWaitingResponse> {
-    observe_waiting_checked(svc, ctx, world_id, &request.waiting, Some(&request.compatibility), now).await
+    observe_waiting_checked(svc, ctx, world_id, &request.waiting, Some(&request.compatibility), 1, now).await
+}
+
+pub async fn observe_solo_waiting(
+    svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &SoloObserveWaitingRequest, now: Instant,
+) -> HttpResult<ObserveWaitingResponse> {
+    super::solo::require_v2(request.hosting_protocol)?;
+    observe_waiting_checked(svc, ctx, world_id, &request.compatible.waiting, Some(&request.compatible.compatibility), 2, now).await
 }
 
 async fn observe_waiting_checked(
     svc: &ServiceContext, ctx: &RequestContext, world_id: &str, request: &ObserveWaitingRequest,
-    compatibility: Option<&CompatibilityProfile>, now: Instant,
+    compatibility: Option<&CompatibilityProfile>, protocol: i64, now: Instant,
 ) -> HttpResult<ObserveWaitingResponse> {
     require_active_membership(svc, ctx, world_id).await?;
     super::compatibility::require_match(svc, world_id, compatibility).await?;
+    super::solo::require_world_protocol(svc, world_id, protocol).await?;
     let actor = session_actor_of(svc, ctx, world_id).await?;
     let waiter = waiter_id_of(request.waiter_session_id.as_ref());
     let observation = svc
         .realtime
         .registry
         .call(world_id, move |c| {
-            Box::pin(async move { c.observe_waiting(&actor, waiter.as_deref(), now).await })
+            Box::pin(async move { c.set_solo_protocol(protocol == 2); c.observe_waiting(&actor, waiter.as_deref(), now).await })
         })
         .await?;
     Ok(ObserveWaitingResponse {
@@ -159,6 +175,8 @@ pub async fn heartbeat_host(
     now: Instant,
 ) -> HttpResult<HostHeartbeatResponse> {
     let actor = session_actor_of(svc, ctx, world_id).await?;
+    require_active_membership(svc, ctx, world_id).await?;
+    super::solo::require_world_protocol(svc, world_id, 1).await?;
     let args = HeartbeatArgs {
         runtime_epoch: request.runtime_epoch,
         host_token: request.host_token.clone(),
@@ -174,7 +192,7 @@ pub async fn heartbeat_host(
 }
 
 /// FLAT superset of `WorldRuntimeStatus` with memberships + settings + pacing.
-async fn with_heartbeat_memberships(
+pub(super) async fn with_heartbeat_memberships(
     svc: &ServiceContext,
     world_id: &str,
     status: WorldRuntimeStatus,
