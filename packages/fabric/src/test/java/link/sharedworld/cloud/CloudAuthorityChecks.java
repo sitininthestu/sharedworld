@@ -15,7 +15,7 @@ public final class CloudAuthorityChecks {
     public static void main(String[] args) throws Exception { System.out.println(run() + " direct-cloud authority checks passed."); }
     public static synchronized int run() throws Exception {
         checks = 0;
-        codec(); lifecycle(); lostResponses(); expiration(); simultaneousEntry(); providerProbe(); fingerprints();
+        codec(); lifecycle(); lostResponses(); expiration(); simultaneousEntry(); providerProbe(); fingerprints(); snapshotVerification();
         return checks;
     }
     static void check(boolean value, String message) { checks++; if (!value) throw new AssertionError(message); }
@@ -45,17 +45,17 @@ public final class CloudAuthorityChecks {
         denied(() -> second.acquire(false), "second member cannot take active world");
         denied(() -> client(store, "b".repeat(64)).acquire(false), "incompatible cannot enter");
         denied(() -> second.renew(owned.authority()), "authority cannot be used in another attempt");
-        var snapshot = new CloudControl.Snapshot("immutable_blob_1", HASH, 1024);
+        var snapshot = verified("immutable_blob_1", 1024);
         first.commit(owned.authority(), snapshot);
         first.renew(owned.authority());
-        check(snapshot.equals(store.value.snapshot()), "renew keeps committed save");
+        check(snapshot.pointer().equals(store.value.snapshot()), "renew keeps committed save");
         long revisionBefore = store.version;
         first.finish(owned.authority(), snapshot);
         check(store.version == revisionBefore + 1 && store.value.holder() == null, "final pointer and release are one write");
         var next = second.acquire(false);
-        check(next.authority().epoch() == 2 && next.snapshot().equals(snapshot), "invited next member gets latest verified pointer");
-        denied(() -> first.commit(owned.authority(), new CloudControl.Snapshot("old_blob", HASH, 1)), "old epoch cannot replace newer save");
-        check(snapshot.equals(store.value.snapshot()), "stale writer preserved latest save");
+        check(next.authority().epoch() == 2 && next.snapshot().equals(snapshot.pointer()), "invited next member gets latest verified pointer");
+        denied(() -> first.commit(owned.authority(), verified("old_blob", 1)), "old epoch cannot replace newer save");
+        check(snapshot.pointer().equals(store.value.snapshot()), "stale writer preserved latest save");
         var wrongWorld = new CloudLeaseClient(store, UUID.randomUUID().toString(), HASH);
         denied(() -> wrongWorld.acquire(false), "cloud object cannot impersonate another world");
     }
@@ -67,9 +67,9 @@ public final class CloudAuthorityChecks {
         check(store.value.holder().equals(owned.authority().sessionId()), "lost acquire ack reconciles exact nonce");
         check(store.writes == 1, "uncertain acquire was not repeated");
         store.loseNextAck = true;
-        var saved = new CloudControl.Snapshot("blob", HASH, 42);
+        var saved = verified("blob", 42);
         cloud.finish(owned.authority(), saved);
-        check(store.writes == 2 && saved.equals(store.value.snapshot()) && store.value.holder() == null, "lost final ack reconciles without double release");
+        check(store.writes == 2 && saved.pointer().equals(store.value.snapshot()) && store.value.holder() == null, "lost final ack reconciles without double release");
         var unknown = new MemoryStore();
         unknown.failRead = false;
         var wrapper = new ConditionalCloudStore() {
@@ -84,7 +84,7 @@ public final class CloudAuthorityChecks {
     static void expiration() throws Exception {
         var store = new MemoryStore(); var old = client(store); var next = client(store);
         var owned = old.acquire(false);
-        var saved = new CloudControl.Snapshot("last_good_blob", HASH, 99);
+        var saved = verified("last_good_blob", 99);
         old.commit(owned.authority(), saved);
         store.now = store.now.plusMillis(CloudLeaseClient.LEASE_MILLIS);
         denied(() -> old.renew(owned.authority()), "expired owner cannot revive old epoch");
@@ -92,9 +92,9 @@ public final class CloudAuthorityChecks {
         store.now = store.now.plusMillis(CloudLeaseClient.CLOCK_MARGIN_MILLIS + 1);
         denied(() -> next.acquire(false), "unclean exit requires acknowledgement");
         var recovered = next.acquire(true);
-        check(recovered.recovered() && recovered.snapshot().equals(saved), "recovery uses last committed snapshot");
-        denied(() -> old.finish(owned.authority(), new CloudControl.Snapshot("stale", HASH, 5)), "expired final save cannot overwrite successor");
-        check(store.value.epoch() == 2 && store.value.snapshot().equals(saved), "successor preserved");
+        check(recovered.recovered() && recovered.snapshot().equals(saved.pointer()), "recovery uses last committed snapshot");
+        denied(() -> old.finish(owned.authority(), verified("stale", 5)), "expired final save cannot overwrite successor");
+        check(store.value.epoch() == 2 && store.value.snapshot().equals(saved.pointer()), "successor preserved");
         var slow = new MemoryStore(); var clock = new AtomicLong();
         var delayed = new ConditionalCloudStore() {
             public Read read() throws IOException { var read = slow.read(); clock.set(11_000_000_000L); return read; }
@@ -145,6 +145,22 @@ public final class CloudAuthorityChecks {
         var c = new CompatibilityProfile(1, "26.2", "fabric", "0.20.1", Map.of("a", "3", "z", "1"), Map.of());
         check(CompatibilityFingerprint.of(a).equals(CompatibilityFingerprint.of(b)), "canonical inventory order");
         check(!CompatibilityFingerprint.of(a).equals(CompatibilityFingerprint.of(c)), "exact version digest");
+    }
+    static VerifiedCloudSnapshot verified(String id, int size) throws Exception {
+        byte[] bytes = new byte[size];
+        String hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        return VerifiedCloudSnapshot.verify(WORLD, new CloudControl.Snapshot(id, hash, size), new java.io.ByteArrayInputStream(bytes));
+    }
+    static void snapshotVerification() throws Exception {
+        var correct = verified("snapshot", 128);
+        check(correct.pointer().bytes() == 128, "streaming snapshot proof");
+        denied(() -> VerifiedCloudSnapshot.verify(WORLD, correct.pointer(), new java.io.ByteArrayInputStream(new byte[127])), "truncated snapshot");
+        denied(() -> VerifiedCloudSnapshot.verify(WORLD, correct.pointer(), new java.io.ByteArrayInputStream(new byte[129])), "oversized snapshot");
+        byte[] corrupt = new byte[128]; corrupt[5] = 1;
+        denied(() -> VerifiedCloudSnapshot.verify(WORLD, correct.pointer(), new java.io.ByteArrayInputStream(corrupt)), "corrupt snapshot");
+        var other = VerifiedCloudSnapshot.verify(UUID.randomUUID().toString(), correct.pointer(), new java.io.ByteArrayInputStream(new byte[128]));
+        var cloud = client(new MemoryStore()); var authority = cloud.acquire(false).authority();
+        denied(() -> cloud.finish(authority, other), "snapshot proof cannot cross world boundary");
     }
     static CloudLeaseClient client(ConditionalCloudStore store) { return client(store, HASH); }
     static CloudLeaseClient client(ConditionalCloudStore store, String hash) { return new CloudLeaseClient(store, WORLD, hash); }

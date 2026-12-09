@@ -54,21 +54,25 @@ public final class CloudLeaseClient {
                 Math.addExact(observed.value.serverTime().toEpochMilli(), LEASE_MILLIS), before.snapshot()));
     }
 
-    /** Caller must upload and verify every immutable snapshot artifact before invoking this. */
-    public void commit(Authority authority, CloudControl.Snapshot verifiedSnapshot) throws IOException, InterruptedException {
-        Objects.requireNonNull(verifiedSnapshot);
+    /** Caller must upload and verify the immutable snapshot object before invoking this. */
+    public void commit(Authority authority, VerifiedCloudSnapshot verifiedSnapshot) throws IOException, InterruptedException {
+        requireSnapshot(verifiedSnapshot);
         Observation observed = owned(authority);
         CloudControl before = observed.value.control();
         // Snapshot pointer and ownership change in the same provider CAS. A separate lock check is unsafe.
-        update(observed, next(before, before.epoch(), sessionId, before.expiresAtMillis(), verifiedSnapshot));
+        update(observed, next(before, before.epoch(), sessionId, before.expiresAtMillis(), verifiedSnapshot.pointer()));
     }
 
     /** A clean handoff publishes the verified final snapshot and releases authority atomically. */
-    public void finish(Authority authority, CloudControl.Snapshot verifiedSnapshot) throws IOException, InterruptedException {
-        Objects.requireNonNull(verifiedSnapshot);
+    public void finish(Authority authority, VerifiedCloudSnapshot verifiedSnapshot) throws IOException, InterruptedException {
+        requireSnapshot(verifiedSnapshot);
         Observation observed = owned(authority);
         CloudControl before = observed.value.control();
-        update(observed, next(before, before.epoch(), null, 0, verifiedSnapshot));
+        update(observed, next(before, before.epoch(), null, 0, verifiedSnapshot.pointer()));
+    }
+
+    private void requireSnapshot(VerifiedCloudSnapshot snapshot) throws IOException {
+        if (snapshot == null || !worldId.equals(snapshot.worldId())) throw new IOException("Verified snapshot belongs to another world.");
     }
 
     private Observation owned(Authority authority) throws IOException, InterruptedException {

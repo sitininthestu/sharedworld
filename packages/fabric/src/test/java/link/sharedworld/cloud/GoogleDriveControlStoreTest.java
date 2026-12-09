@@ -54,11 +54,11 @@ final class GoogleDriveControlStoreTest {
         try (var fixture = new Fixture()) {
             var client = new CloudLeaseClient(fixture.store(), CloudAuthorityChecks.WORLD, CloudAuthorityChecks.HASH);
             var grant = client.acquire(false);
-            var saved = new CloudControl.Snapshot("verified-snapshot", CloudAuthorityChecks.HASH, 4096);
+            var saved = CloudAuthorityChecks.verified("verified-snapshot", 4096);
             client.finish(grant.authority(), saved);
             var read = fixture.store().read();
             assertNull(read.control().holder());
-            assertEquals(saved, read.control().snapshot());
+            assertEquals(saved.pointer(), read.control().snapshot());
             assertEquals(1, read.control().epoch());
         }
     }

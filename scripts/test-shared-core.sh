@@ -19,6 +19,7 @@ java -Xmx128m -cp "$out" link.sharedworld.sync.WorldSyncSecurityChecks
 java -Xmx128m -cp "$out" link.sharedworld.compat.CompatibilityChecks
 javac --release 17 -encoding UTF-8 -cp "$out" -d "$out" \
   "$src/main/java/link/sharedworld/cloud/CloudControl.java" \
+  "$src/main/java/link/sharedworld/cloud/VerifiedCloudSnapshot.java" \
   "$src/main/java/link/sharedworld/cloud/CloudControlCodec.java" \
   "$src/main/java/link/sharedworld/cloud/ConditionalCloudStore.java" \
   "$src/main/java/link/sharedworld/cloud/CloudLeaseClient.java" \

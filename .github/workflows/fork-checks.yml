@@ -62,7 +62,7 @@ jobs:
             packages/fabric/**/*.gradle
             packages/fabric/buckets.json
       - run: >-
-          bash ./gradlew --no-daemon -p ${{ matrix.project }}
+          bash ${{ matrix.project == 'packages/fabric/modern' && 'packages/fabric/modern/gradlew' || './gradlew' }} --no-daemon -p ${{ matrix.project }}
           -PsharedworldSkipDevHelperRuntime=true test
           ${{ matrix.project == 'packages/fabric/modern' && '-PsharedworldMcBucket=26.2 -Ploader_version=0.20.1' || '' }}
       - name: Print test failures
