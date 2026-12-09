@@ -420,6 +420,11 @@ impl StorageLinkService {
         // No explicit provider = the pre-0.5.0 wire shape (old clients only
         // know the deployment default).
         let provider = provider.unwrap_or(self.provider);
+        // A self-hosted filesystem deployment has no external account to link.
+        // An explicit r2 request cannot enable it on a Drive/S3 deployment.
+        if provider == StorageProviderType::R2 && self.provider == StorageProviderType::R2 {
+            return Ok(StorageAccountSummary { linked: true, provider, email: None, healthy: true });
+        }
         // "Healthy" is provider-shaped: a Drive account needs a live refresh
         // token; an S3 account just needs its key pair on record.
         let healthy = |a: &&StorageAccountRecord| match provider {

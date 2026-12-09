@@ -23,7 +23,14 @@ impl FsStorageProvider {
 
     fn path_for(&self, storage_key: &str) -> HttpResult<PathBuf> {
         if storage_key.is_empty()
-            || storage_key.split('/').any(|seg| seg == ".." || seg.is_empty())
+            || storage_key.chars().any(|c| c.is_control() || "\\:*?\"<>|".contains(c))
+            || storage_key.split('/').any(|seg| {
+                let stem = seg.split('.').next().unwrap_or("").to_ascii_uppercase();
+                seg == "." || seg == ".." || seg.is_empty() || seg.ends_with('.') || seg.ends_with(' ')
+                    || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                    || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                        && stem.as_bytes()[3].is_ascii_digit())
+            })
             || storage_key.starts_with('/')
         {
             return Err(HttpError::new(400, "invalid_storage_key", "Storage key is not valid."));
@@ -150,5 +157,18 @@ impl FsStorageProvider {
             Some(blob) => Ok(Some(blob.into_bytes().await?)),
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    #[test]
+    fn opaque_blob_keys_cannot_escape_or_alias_on_windows() {
+        let fs = FsStorageProvider::new("blobs");
+        for key in ["../secret", "a/./b", "a\\..\\secret", "C:secret", "a:stream", "a/NUL.txt", "a/COM1", "a/b.", "a/b "] {
+            assert!(fs.path_for(key).is_err(), "{key}");
+        }
+        assert!(fs.path_for("worlds/world_abcd/manifest-123.json").is_ok());
     }
 }

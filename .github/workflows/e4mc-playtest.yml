@@ -34,6 +34,7 @@ jobs:
           Copy-Item packages/server/target/x86_64-pc-windows-msvc/debug/swcore.exe build/playtest-backend/
           Copy-Item scripts/playtest/Start-* build/playtest-backend/
           Copy-Item LICENSE build/playtest-backend/LICENSE-SharedWorld
+          Copy-Item docs/e4mc-playtest.md build/playtest-backend/README.md
           Invoke-WebRequest 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-windows-amd64.exe' -OutFile build/playtest-backend/cloudflared.exe
           if ((Get-FileHash build/playtest-backend/cloudflared.exe).Hash.ToLowerInvariant() -ne 'd0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba') { throw 'cloudflared checksum mismatch' }
           Invoke-WebRequest 'https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.0/LICENSE' -OutFile build/playtest-backend/LICENSE-cloudflared
@@ -45,7 +46,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path build/backend-download | Out-Null
-          Copy-Item build/playtest-backend/*.exe,build/playtest-backend/*.ps1,build/playtest-backend/*.cmd,build/playtest-backend/LICENSE-*,build/playtest-backend/BUILD-COMMIT.txt build/backend-download/
+          Copy-Item build/playtest-backend/*.exe,build/playtest-backend/*.ps1,build/playtest-backend/*.cmd,build/playtest-backend/LICENSE-*,build/playtest-backend/BUILD-COMMIT.txt,build/playtest-backend/README.md build/backend-download/
+          Get-ChildItem build/backend-download -File | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(),$_.Name } | Set-Content build/backend-download/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sharedworld-playtest-backend-windows-x64
@@ -83,6 +85,7 @@ jobs:
           curl --fail --location 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.156.0+26.2/fabric-api-0.156.0+26.2.jar' --output build/playtest-client/mods/fabric-api-0.156.0+26.2.jar
           cp LICENSE build/playtest-client/LICENSE-SharedWorld
           printf '%s\n' '${{ github.event.pull_request.head.sha }}' > build/playtest-client/BUILD-COMMIT.txt
+          python3 scripts/stage-playtest-client.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sharedworld-playtest-fabric-26.2

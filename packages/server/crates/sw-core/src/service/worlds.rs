@@ -518,6 +518,9 @@ async fn resolve_linked_storage_binding(
     provider: Option<sw_contracts::StorageProviderType>,
 ) -> HttpResult<StorageBinding> {
     let provider = provider.unwrap_or_else(|| svc.storage_provider.provider());
+    if provider == StorageProviderType::R2 && svc.storage_provider.provider() == StorageProviderType::R2 {
+        return Ok(WorldStorageBinding { provider, storage_account_id: None });
+    }
     let accounts = svc.repository.find_storage_accounts_by_owner(provider, &ctx.player_uuid).await?;
     // Healthy is provider-shaped: Drive needs a refresh token, S3 its key pair.
     let account = accounts
