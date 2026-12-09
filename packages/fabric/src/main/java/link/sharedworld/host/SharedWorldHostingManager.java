@@ -545,8 +545,8 @@ public final class SharedWorldHostingManager {
             var mode = CustomJoinAddressPolicy.publishMode(this.customJoinAddressResolver.get(), this.e4mcAvailable.getAsBoolean());
             switch (mode) {
                 case FAIL_INVALID_ADDRESS, FAIL_NEEDS_E4MC_OR_ADDRESS -> {
-                    if (minecraft.player != null) minecraft.player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                            "Sharing needs e4mc or a valid join address. You can keep playing solo."), false);
+                    link.sharedworld.versioned.ClientCompat.showChatMessage(minecraft, Component.literal(
+                            "Sharing needs e4mc or a valid join address. You can keep playing solo."));
                     return false;
                 }
                 default -> {}
@@ -554,15 +554,15 @@ public final class SharedWorldHostingManager {
             publishIfNeeded(minecraft.getSingleplayerServer());
             return true;
         }
-        if (!current || this.soloPublicationConsentInFlight || minecraft.screen != null
+        if (!current || this.soloPublicationConsentInFlight || link.sharedworld.versioned.ClientCompat.currentScreen(minecraft) != null
                 || negotiation.negotiationId().equals(this.soloPromptedNegotiation)) return false;
         HostAttemptContext context = currentAttemptContext();
         String ticket = negotiation.negotiationId();
         this.soloPromptedNegotiation = ticket;
         String names = java.util.Arrays.stream(negotiation.joiners()).limit(8)
                 .map(link.sharedworld.api.SharedWorldModels.RoomPlayerDto::playerName).collect(java.util.stream.Collectors.joining(", "));
-        minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(accepted -> {
-            minecraft.setScreen(null);
+        link.sharedworld.versioned.ClientCompat.setScreen(minecraft, new net.minecraft.client.gui.screens.ConfirmScreen(accepted -> {
+            link.sharedworld.versioned.ClientCompat.setScreen(minecraft, null);
             if (!accepted || !isCurrentAttempt(context)) return;
             this.soloPublicationConsentInFlight = true;
             CompletableFuture.runAsync(() -> {
@@ -576,8 +576,8 @@ public final class SharedWorldHostingManager {
                     });
                 } catch (Exception error) {
                     dispatchToMainThread(() -> {
-                        if (isCurrentAttempt(context) && minecraft.player != null) minecraft.player.displayClientMessage(
-                                net.minecraft.network.chat.Component.literal("That join request could not be confirmed. You can keep playing solo."), false);
+                        if (isCurrentAttempt(context)) link.sharedworld.versioned.ClientCompat.showChatMessage(minecraft,
+                                Component.literal("That join request could not be confirmed. You can keep playing solo."));
                     });
                 } finally {
                     dispatchToMainThread(() -> { if (isCurrentAttempt(context)) this.soloPublicationConsentInFlight = false; });
@@ -596,17 +596,48 @@ public final class SharedWorldHostingManager {
         }
         String joinTarget = E4mcDomainTracker.currentJoinTarget();
         if (joinTarget != null && !joinTarget.isBlank()) {
-            this.publishedJoinTarget = joinTarget;
-            this.lastHeartbeatAt = 0L;
-            this.lastHeartbeatAttemptAt = 0L;
-            setPhase(Phase.CONFIRMING_HOST);
-            confirmHostSession(joinTarget);
+            if (this.apiClient.isSoloWorld(this.world.id())) {
+                // Relay allocation may outlast the initial 10-second permit.
+                // Revalidate the same accepted ticket immediately before advertising.
+                if (this.soloPublicationConsentInFlight) return true;
+                HostAttemptContext context = currentAttemptContext();
+                String ticket = this.soloPromptedNegotiation;
+                if (ticket == null) {
+                    handleHostAuthorityLost("World sharing was not confirmed. Your local copy is being preserved.");
+                    return true;
+                }
+                this.soloPublicationConsentInFlight = true;
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        this.apiClient.consentSoloPublication(context.worldId(), context.runtimeEpoch(), context.hostToken(), ticket);
+                        dispatchToMainThread(() -> {
+                            if (isCurrentAttempt(context) && this.phase == Phase.WAITING_FOR_E4MC) confirmAcquiredJoinTarget(joinTarget);
+                        });
+                    } catch (Exception exception) {
+                        dispatchToMainThread(() -> {
+                            if (isCurrentAttempt(context)) handleHostAuthorityLost("That join request is no longer available. Your local copy is being preserved.");
+                        });
+                    } finally {
+                        dispatchToMainThread(() -> { if (isCurrentAttempt(context)) this.soloPublicationConsentInFlight = false; });
+                    }
+                }, this.backgroundExecutor);
+                return true;
+            }
+            confirmAcquiredJoinTarget(joinTarget);
             return true;
         }
         if (System.currentTimeMillis() - this.phaseStartedAt > JOIN_TARGET_TIMEOUT_MS) {
             fail(SharedWorldText.string("screen.sharedworld.hosting_join_target_timeout"), null);
         }
         return true;
+    }
+
+    private void confirmAcquiredJoinTarget(String joinTarget) {
+            this.publishedJoinTarget = joinTarget;
+            this.lastHeartbeatAt = 0L;
+            this.lastHeartbeatAttemptAt = 0L;
+            setPhase(Phase.CONFIRMING_HOST);
+            confirmHostSession(joinTarget);
     }
 
     private boolean driveHostConfirmation(long now) {

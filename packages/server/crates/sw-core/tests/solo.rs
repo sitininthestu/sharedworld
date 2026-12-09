@@ -7,6 +7,23 @@ fn profile() -> CompatibilityProfile {
     serde_json::from_value(serde_json::json!({"format":1,"minecraftVersion":"1.21.11","loader":"fabric",
         "loaderVersion":"0.18.2","mods":{},"configHashes":{}})).unwrap()
 }
+
+#[tokio::test]
+async fn filesystem_deployment_can_use_the_create_wizard_without_an_external_storage_account() {
+    let env = TestEnv::new().await;
+    let account = env.svc.storage_links.get_storage_account_summary(&owner(), None).await.unwrap();
+    assert_eq!(account.provider, StorageProviderType::R2);
+    assert!(account.linked && account.healthy);
+    let created = worlds::create_solo_world(&env.svc, &owner(), &serde_json::from_value(serde_json::json!({
+        "name":"Local Test", "compatibility":profile(), "hostingProtocol":2,
+        "useLinkedStorageAccount":true,
+        "importSource":{"type":"local-save","id":"fresh-test-world"}
+    })).unwrap(), time::now()).await.unwrap();
+    assert_eq!(created.world.summary.storage_provider, StorageProviderType::R2);
+    let drive = TestEnv::with_fake_drive().await;
+    let unavailable = drive.svc.storage_links.get_storage_account_summary(&owner(), Some(StorageProviderType::R2)).await.unwrap();
+    assert!(!unavailable.linked && !unavailable.healthy);
+}
 async fn create(env: &TestEnv) -> CreateWorldResult {
     worlds::create_solo_world(&env.svc, &owner(), &serde_json::from_value(serde_json::json!({
         "name":"Solo World", "compatibility":profile(), "hostingProtocol":2

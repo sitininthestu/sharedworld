@@ -194,6 +194,10 @@ async fn run_integration(_args: &Args) -> anyhow::Result<()> {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    #[cfg(not(unix))]
+    if args.uds_http.is_some() || args.uds_ws.is_some() {
+        anyhow::bail!("Unix sockets are unavailable on this platform; use --listen for HTTP/WebSocket TCP mode.");
+    }
     init_tracing(args.log_json);
     if args.integration {
         return run_integration(&args).await;
@@ -219,6 +223,7 @@ async fn main() -> anyhow::Result<()> {
     sw_core::jobs::start(state.svc(), sw_core::jobs::JobsConfig::default());
 
     let app = build_router(state.clone());
+    #[cfg(unix)]
     if let Some(path) = &args.uds_http {
         if path.exists() {
             let _ = std::fs::remove_file(path);
@@ -236,6 +241,7 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
+    #[cfg(unix)]
     if let Some(path) = args.uds_ws.clone() {
         let state_ipc = state.clone();
         tokio::spawn(async move {
