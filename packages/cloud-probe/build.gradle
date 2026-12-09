@@ -1,0 +1,26 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+dependencies {
+    implementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+sourceSets {
+    main {
+        java.srcDirs = ['../fabric/src/main/java']
+        java.include 'link/sharedworld/cloud/**', 'link/sharedworld/compat/CompatibilityProfile.java'
+    }
+    test {
+        java.srcDirs = ['../fabric/src/test/java']
+        java.include 'link/sharedworld/cloud/**'
+    }
+}
+tasks.withType(JavaCompile).configureEach { options.release = 17; options.encoding = 'UTF-8' }
+tasks.named('test') { useJUnitPlatform() }
+tasks.named('jar') {
+    archiveFileName = 'sharedworld-cloud-probe.jar'
+    manifest { attributes('Main-Class': 'link.sharedworld.cloud.DriveProbeCli') }
+    from { configurations.runtimeClasspath.collect { zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

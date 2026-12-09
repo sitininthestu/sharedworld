@@ -1,0 +1,39 @@
+name: Direct cloud provider checks
+on:
+  pull_request:
+    branches: [codex/direct-cloud-design]
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: packages/cloud-probe/build.gradle
+      - run: bash ./gradlew --no-daemon -p packages/cloud-probe clean test jar
+      - name: Print failures
+        if: failure()
+        run: python3 scripts/print-java-test-failures.py packages/cloud-probe
+      - name: Stage opt-in provider diagnostic
+        run: |
+          mkdir -p build/direct-cloud-diagnostic
+          cp packages/cloud-probe/build/libs/sharedworld-cloud-probe.jar build/direct-cloud-diagnostic/
+          cp docs/direct-cloud-provider-test.md build/direct-cloud-diagnostic/README.md
+          cp LICENSE build/direct-cloud-diagnostic/
+          printf '%s\n' '${{ github.event.pull_request.head.sha }}' > build/direct-cloud-diagnostic/BUILD-COMMIT.txt
+          cd build/direct-cloud-diagnostic
+          sha256sum sharedworld-cloud-probe.jar > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sharedworld-direct-cloud-diagnostic
+          path: build/direct-cloud-diagnostic/
+          retention-days: 14
+          if-no-files-found: error
