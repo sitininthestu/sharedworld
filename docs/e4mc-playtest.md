@@ -1,5 +1,9 @@
 # SharedWorld e4mc playtest
 
+**Historical backend-based prototype.** The user has chosen a self-contained
+mod with direct cloud storage instead. These downloads still require the backend
+described below and do not implement [the revised architecture](direct-cloud.md).
+
 Target: **Minecraft 26.2, Fabric Loader 0.20.1, Java 25**. Both players use the
 same client download, which contains SharedWorld `0.5.5-coop-playtest.1`,
 Fabric API `0.156.0+26.2` and the repository's pinned e4mc `6.2.3-modern` jar.

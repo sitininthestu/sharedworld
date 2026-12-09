@@ -3,6 +3,11 @@
 > This fork is in development. Its planned solo-first hosting, host selection and
 > friends features are tracked in [the development roadmap](docs/fork-development.md).
 > The description below documents the upstream behavior.
+>
+> The target is now a self-contained mod with direct cloud storage and no
+> separately managed backend. See [the direct-cloud design](docs/direct-cloud.md).
+> Existing experimental downloads still require their backend; this redesign
+> has not yet been implemented in a playable build.
 
 A Minecraft mod for playing with your friends without a dedicated server.
 The worlds are saved on Google Drive or an S3 bucket, so anyone in the group

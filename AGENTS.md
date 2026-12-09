@@ -5,6 +5,13 @@ This fork is being developed for Coop. Preserve upstream MIT attribution.
 ## Product requirements
 
 - Security and world integrity have priority over convenience.
+- The user-facing product must be self-contained in the Minecraft mod. No
+  separately managed backend process, hosted coordinator or always-on player PC.
+- A one-time connection to shared cloud storage is acceptable. Coordinate and
+  sync directly through supported provider APIs. Prove atomic lock/pointer
+  updates and scoped per-user access before enabling a provider.
+- Host changes may require save, upload, release, download and reopen. Safe
+  persistence takes priority over seamless migration.
 - Friends list and direct invitations similar to Essential.
 - Any active invited member can open the latest saved world first, with the
   creator offline. Creator/administrator status gives no hosting priority.
@@ -30,6 +37,8 @@ This fork is being developed for Coop. Preserve upstream MIT attribution.
   and fenced by an epoch. A local policy decision does not grant host authority.
 - Do not log or commit access tokens, cloud credentials, real runtime state or saves.
 - Do not weaken authentication or compatibility checks to make a playtest pass.
+- The existing Rust backend and playtest package are prototypes, not the target
+  architecture. Do not add an always-running service to satisfy the new flow.
 - Do not deploy backend changes or install experimental jars into real game saves
   as part of routine development.
 - Keep changes reviewable in feature branches; preserve unrelated user edits.

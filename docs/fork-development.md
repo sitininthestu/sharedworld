@@ -2,6 +2,14 @@
 
 ## Milestones in progress
 
+The user has confirmed a revised deployment requirement: the mod must handle
+coordination and saves through shared cloud storage without a separately managed
+backend or always-on player PC. A one-time storage connection and slower host
+changes are acceptable. [The direct-cloud design](direct-cloud.md) takes priority
+over the earlier backend-based implementation sequence below. Existing security,
+compatibility and sync work should be reused; the cloud authority and membership
+model need provider-specific validation before replacing the current backend.
+
 The download-boundary security milestone is in the first draft PR. Strict
 modpack compatibility now has client adapters, immutable database baselines,
 server entry/promotion/upload guards and regression checks in a subsequent draft.
