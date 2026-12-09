@@ -17,3 +17,12 @@ javac --release 17 -encoding UTF-8 -d "$out" \
   "$src/test/java/link/sharedworld/compat/CompatibilityChecks.java"
 java -Xmx128m -cp "$out" link.sharedworld.sync.WorldSyncSecurityChecks
 java -Xmx128m -cp "$out" link.sharedworld.compat.CompatibilityChecks
+javac --release 17 -encoding UTF-8 -cp "$out" -d "$out" \
+  "$src/main/java/link/sharedworld/cloud/CloudControl.java" \
+  "$src/main/java/link/sharedworld/cloud/CloudControlCodec.java" \
+  "$src/main/java/link/sharedworld/cloud/ConditionalCloudStore.java" \
+  "$src/main/java/link/sharedworld/cloud/CloudLeaseClient.java" \
+  "$src/main/java/link/sharedworld/cloud/ConditionalWriteProbe.java" \
+  "$src/main/java/link/sharedworld/cloud/CompatibilityFingerprint.java" \
+  "$src/test/java/link/sharedworld/cloud/CloudAuthorityChecks.java"
+java -Xmx128m -cp "$out" link.sharedworld.cloud.CloudAuthorityChecks

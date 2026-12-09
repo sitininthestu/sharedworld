@@ -1,7 +1,11 @@
 # Self-contained mod with direct cloud storage
 
-Status: accepted product direction; provider integration and runtime replacement
-are not implemented. This supersedes the separate always-running backend design.
+Status: the shared Java CAS/lease core, canonical control codec, compatibility
+fingerprint, experimental Drive metadata adapter, native PKCE sign-in and an
+opt-in live-provider diagnostic are implemented. Runtime integration, persistent
+credentials and multi-account acceptance are pending. Gameplay has not been
+switched to this adapter. This supersedes the separate always-running backend
+design. See [the provider diagnostic](direct-cloud-provider-test.md).
 
 ## User experience
 
